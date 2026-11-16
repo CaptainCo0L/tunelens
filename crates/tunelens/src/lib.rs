@@ -9,6 +9,7 @@ pub mod inspection;
 pub mod library;
 pub mod measurement;
 pub mod model;
+pub mod present;
 pub mod report;
 pub mod session;
 pub mod toolchain;

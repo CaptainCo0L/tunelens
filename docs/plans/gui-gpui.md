@@ -130,6 +130,10 @@ Its contents come from the `ui-redesign` branch: rule titles, codec names, numbe
 - **Seam:** `present` → renderer. **Two adapters:** the GUI and the CLI's text output. Both say the same things the same way, and a wording fix lands once.
 - **Tests:** plain data assertions: rule titles, zones at −6/0 dB, the cutoff band, observation order, "No audio stream TuneLens could read." No rendering involved.
 
+**Built (phase 4)** as `tunelens::present` (plus `present::format`, moved from the TUI). As built: `headline() -> Headline { name, facts, warning }`; `meter_bridge() -> Option<MeterBridge { scale, meters, notes }>` with `Scale::position`/`level`/`tick_label`, `zone(db) -> Tone` and `NOT_MEASURED`; `spectrum() -> Option<Spectrum { bands: [Band { hz, height, beyond_cutoff, label }], cutoff_band, note: [Span] }>`; `observations() -> [ObservationView]` (problems first, then warnings); `details()`, `tags()`, `raw_tags() -> [Row::Section | Row::Field { label, value, quiet }]`; `audit(files, reports) -> Audit`; `Verdict::of(report)` with `marker()` and `tone()`; `rule_title`, `codec_name`. Text that needs mixed emphasis is `[Span { text, tone, strong }]`. Widths, wrapping and glyphs stay in the front ends.
+
+The TUI became the first adapter (its `ui` module keeps only glyphs, colours and wrapping). Checked by rendering 14 screens (every tab; files with problems, warnings and a cutoff) before and after: identical apart from an FFmpeg pointer address. 12 tests, 11 mutations, all caught.
+
 ### The CLI (`tunelens`)
 
 Replaces the ratatui UI. Proposed commands:
@@ -189,7 +193,7 @@ GPUI's heavy, platform-specific build stays out of `cargo test -p tunelens` and 
 1. **Workspace split.** Moves only, starting from `ui-redesign`; all 82 tests stay green. **Done:** the TUI, `main.rs`, `tests/app.rs` and the examples went to `tunelens-cli` (a lib `tunelens_cli` plus the `tunelens` binary, until phase 5); engine tests and the fixture recipes to `crates/tunelens/tests/`; `tests/golden/` and the generated fixtures stay at the root, reached via `CARGO_MANIFEST_DIR/../..`.
 2. **`batch`**, test-first. **Done:** three tests at its interface, each mutation-checked.
 3. **`Session`**, extracted from `app.rs`, with the race and cancel tests moved to its interface. **Done.**
-4. **`present`**, test-first, seeded from the redesign.
+4. **`present`**, test-first, seeded from the redesign. **Done.**
 5. **CLI commands** (`inspect`, `audit`, `--json`, `--fail-on`); **delete the ratatui UI** and its dependencies (ratatui, crossterm), and remove the screenshot example.
 6. **GPUI app, slice by slice:**
    - window and library list;

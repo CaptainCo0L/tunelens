@@ -271,8 +271,7 @@ A Cargo workspace. The engine crate has no UI dependencies; each front end is it
 crates/tunelens-cli/   binary `tunelens`
 ├── src/main.rs        CLI: `tunelens [PATH]`, `tunelens --json PATH...`
 ├── src/app.rs         ratatui App: view state, keys, drawing; runs on Session
-├── src/ui/            Report panes as rows of text; renders only
-│   └── format.rs        value formatting; strips control characters
+├── src/ui/            terminal adapter for `present`: glyphs, colours, wrapping
 ├── tests/app.rs       UI smoke tests (shares the engine's fixture recipes)
 └── examples/          batch_bench, screenshot
 crates/tunelens/src/   the engine (library crate `tunelens`)
@@ -288,10 +287,12 @@ crates/tunelens/src/   the engine (library crate `tunelens`)
 ├── measurement/       measure(): SampleStream → SignalMeasurements
 │   └── spectrum.rs      FFT bands and cutoff (internal)
 ├── assessment.rs      assess(): evidence → Vec<Observation>; rules table
-└── export.rs          strict JSON
+├── export.rs          strict JSON
+└── present/           a report as view data (words, numbers, tones) for any front end
+    └── format.rs        value formatting; strips control characters
 crates/tunelens/tests/
 ├── common/mod.rs      fixture recipes (FFmpeg lavfi), built on first use
-└── measure.rs · inspect.rs · assess.rs · report.rs · batch.rs · session.rs · toolchain.rs
+└── measure.rs · inspect.rs · assess.rs · report.rs · batch.rs · session.rs · present.rs · toolchain.rs
 tests/
 ├── golden/            the Python v0.2 reports: the reference
 └── fixtures/generated/  built fixtures (gitignored), shared by every crate's tests
