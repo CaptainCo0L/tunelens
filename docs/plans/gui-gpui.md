@@ -205,6 +205,7 @@ GPUI's heavy, platform-specific build stays out of `cargo test -p tunelens` and 
    - export;
    - keyboard;
    - with smoke tests per slice.
+   - **Progress (2026-11-16):** slices 1–6 done and committed (window and library list; headline and meter bridge; spectrum; the other tabs; dialogs, drag and drop, Analyze all/Cancel; filter with Esc). 9 smoke tests assert on drawn elements via `debug_selector`. **Left:** export (slice 7), keyboard shortcuts (slice 8). Gotchas: GPUI never clears debug bounds between frames, so check each new state in a fresh window; the test platform has no file dialog, and `ExternalPaths` can't be built outside GPUI, so the dialogs were verified in the real app and drag and drop is untested.
 7. **Linux in WSL:** install the dev packages, build, run the tests, and try the GUI under WSLg.
 8. **FFmpeg discovery** for GUI launches; Windows and Linux packaging.
 
