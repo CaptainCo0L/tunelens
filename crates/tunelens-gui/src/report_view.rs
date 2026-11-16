@@ -154,6 +154,75 @@ fn observation_summary(report: &Report, theme: &Theme) -> Div {
         }))
 }
 
+/// The spectrum, its frequency axis, an amber marker down the band where content stops,
+/// and the sentence that says so.
+fn spectrum(report: &Report, theme: &Theme) -> Option<Div> {
+    let spectrum = present::spectrum(report)?;
+    let count = spectrum.bands.len() as f32;
+    let at = move |i: usize| relative(i as f32 / count);
+    let marker = spectrum.cutoff_band.map(|i| {
+        div()
+            .debug_selector(|| "cutoff marker".into())
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(at(i))
+            .w(px(2.))
+            .bg(theme.caution)
+    });
+    let axis = spectrum.bands.iter().enumerate().filter_map(|(i, band)| {
+        let label = band.label?;
+        Some(
+            div()
+                .debug_selector(move || format!("axis {label}"))
+                .absolute()
+                .left(at(i))
+                .child(label),
+        )
+    });
+    let bands = spectrum
+        .bands
+        .iter()
+        .map(|b| (b.height, b.beyond_cutoff))
+        .collect();
+    let note = spectrum.note.into_iter().map(|span| {
+        div()
+            .text_color(theme.tone(span.tone))
+            .when(span.strong, |d| d.font_weight(FontWeight::BOLD))
+            .child(span.text)
+    });
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .debug_selector(|| "spectrum".into())
+                    .relative()
+                    .h(px(120.))
+                    .child(meters::spectrum(bands, *theme))
+                    .children(marker),
+            )
+            .child(
+                div()
+                    .relative()
+                    .h(px(16.))
+                    .text_size(px(11.))
+                    .text_color(theme.mute)
+                    .children(axis),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "spectrum note".into())
+                    .flex()
+                    .flex_wrap()
+                    .mt_2()
+                    .children(note),
+            ),
+    )
+}
+
 /// What the file is, its levels, and what's notable.
 pub fn overview(report: &Report, theme: &Theme) -> AnyElement {
     div()
@@ -162,6 +231,9 @@ pub fn overview(report: &Report, theme: &Theme) -> AnyElement {
         .child(headline(report, theme))
         .child(heading("Levels", theme))
         .child(meter_bridge(report, theme))
+        .when_some(spectrum(report, theme), |d, spectrum| {
+            d.child(heading("Spectrum", theme)).child(spectrum)
+        })
         .child(heading("Observations", theme))
         .child(observation_summary(report, theme))
         .into_any_element()

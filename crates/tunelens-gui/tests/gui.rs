@@ -71,3 +71,25 @@ fn an_unreadable_file_says_so_instead_of_drawing_meters() {
     assert!(drawn(cx, "not measured"));
     assert!(!drawn(cx, "meter Sample peak Signal"));
 }
+
+#[test]
+fn the_spectrum_marks_where_content_stops() {
+    let Some(path) = common::fixture("transcoded.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    assert!(drawn(cx, "spectrum"));
+    assert!(drawn(cx, "cutoff marker"));
+    assert!(drawn(cx, "axis 2k"));
+    assert!(drawn(cx, "spectrum note"));
+}
+
+#[test]
+fn a_full_band_spectrum_has_no_marker() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    assert!(drawn(cx, "spectrum"));
+    assert!(!drawn(cx, "cutoff marker"));
+}

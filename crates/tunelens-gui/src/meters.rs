@@ -62,3 +62,27 @@ pub fn meter(scale: Scale, db: Option<f64>, theme: Theme) -> impl IntoElement {
     .h(px(12.))
     .w_full()
 }
+
+/// The third-octave spectrum: one column per band, rising to its level; bands past the
+/// cutoff in the quiet rule colour, so a wall reads as a change, not as empty space.
+pub fn spectrum(bands: Vec<(f64, bool)>, theme: Theme) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let slot = bounds.size.width / bands.len() as f32;
+            let gap = (slot * 0.25).min(px(4.));
+            for (i, &(height, beyond)) in bands.iter().enumerate() {
+                let left = bounds.origin.x + slot * i as f32;
+                let top = bounds.bottom() - bounds.size.height * height.max(0.01) as f32;
+                window.paint_quad(fill(
+                    Bounds::from_corners(
+                        point(left, top),
+                        point(left + slot - gap, bounds.bottom()),
+                    ),
+                    if beyond { theme.rule } else { theme.signal },
+                ));
+            }
+        },
+    )
+    .size_full()
+}
