@@ -3,12 +3,12 @@
 > A terminal-only application for inspecting music files, understanding their technical properties, analyzing decoded audio, and auditing music-library quality.
 
 - **Project name:** TuneLens
-- **Version:** 0.1.0 (unreleased)
+- **Version:** 0.2.0 (unreleased)
 - **Project type:** Terminal User Interface (TUI)
-- **Primary language:** Python 3.12+
+- **Primary language:** Rust (edition 2024). Rewritten from Python; see [ADR 0003](docs/adr/0003-rewrite-in-rust-with-ratatui.md).
 - **Target platforms:** Linux, Windows, macOS
 - **Interface:** Keyboard-driven terminal application
-- **Status:** v0.1 done; v0.2 analysis done (loudness, true peak, channels, silence, spectrum, cutoff); spectrogram view open. 129 tests, built test-first.
+- **Status:** v0.2 analysis complete in Rust, matching the Python version's reports on every fixture (`tests/golden/`). Spectrogram view open. 82 tests, built test-first.
 
 Companion documents:
 
@@ -53,19 +53,21 @@ TuneLens keeps **measurements** (deterministic, labelled values) separate from *
 
 | Layer | Technology | Responsibility |
 |---|---|---|
-| Language | Python 3.12+ | Application logic |
-| TUI framework | Textual | Layout, navigation, tables, panels, workers |
-| Terminal rendering | Rich | Styled terminal output |
-| Tags | Mutagen | ID3, FLAC, MP4, Vorbis, APE tags; artwork; MP3 bitrate mode |
-| Stream properties | FFprobe (subprocess) | Container, codec, stream and format properties |
-| Decoding | FFmpeg (subprocess) | Decode any supported codec to PCM for measurement |
-| Numerical processing | NumPy | Chunked sample processing |
-| Signal processing | SciPy | FFT, spectrogram, resampling for true peak |
-| Testing | Pytest | Unit and integration tests |
-| Linting / formatting | Ruff | Lint and format |
-| Packaging | PyInstaller | Optional standalone executable |
+| Language | Rust | Application logic |
+| TUI | ratatui + crossterm | Layout, lists, tables, tabs, keyboard input |
+| Tags | lofty | ID3, FLAC, MP4, Vorbis, APE, RIFF INFO tags |
+| Stream properties | FFprobe (subprocess) | Container, codec, stream and format properties, artwork |
+| Decoding, loudness, true peak | FFmpeg (subprocess, `ebur128` in the same pass) | Decode any supported codec to PCM for measurement |
+| FFT | rustfft | Spectrum and cutoff estimate |
+| JSON | serde / serde_json | Reports |
+| Testing | `cargo test` | Unit, integration and reference-comparison tests |
+| Lint / format | clippy, rustfmt | |
 
-FFmpeg and FFprobe run as subprocesses rather than in-process bindings, so that a malformed file can be timed out and killed. Mutagen is kept alongside them because it exposes raw frames and artwork. Rationale and rejected options: [ADR 0002](docs/adr/0002-ffmpeg-as-subprocess-plus-mutagen.md).
+FFmpeg and FFprobe run as subprocesses rather than in-process bindings, so that a malformed file can be timed out and killed ([ADR 0002](docs/adr/0002-ffmpeg-as-subprocess-plus-mutagen.md); still true after the rewrite). lofty replaced Mutagen in the Rust rewrite ([ADR 0003](docs/adr/0003-rewrite-in-rust-with-ratatui.md)).
+
+> **Gotcha:** lofty's `read_from_path` picks its parser from the **extension**, the same flaw Mutagen had. Always probe content: `Probe::open(path)?.guess_file_type()?.read()`.
+>
+> **Gotcha:** `serde_json` silently writes infinite floats as `null`, which would turn silence's "−∞ dBFS" into "unknown". Level fields are exported as the strings `"-inf"`/`"inf"`.
 
 ## 4. Supported Audio Formats
 
@@ -249,49 +251,51 @@ The design aims for a few **deep modules**: small interfaces with a lot of behav
 ### Layout
 
 ```text
-tunelens/
-├── __main__.py        CLI entry: parse args, launch app
-├── app.py             Textual App: screens, bindings, workers
-├── ui/                Screens and widgets. Renders Reports; no analysis logic
+src/
+├── main.rs            CLI: `tunelens [PATH]`, `tunelens --json PATH...`
+├── app.rs             ratatui App: state, keys, worker threads, drawing
+├── ui/                Report panes as rows of text; renders only
+│   └── format.rs        value formatting; strips control characters
 │
-├── report.py          Report model + build_report()  ← the UI's one entry point
-├── library.py         scan()
-├── toolchain.py       Toolchain: locate tools, versions, run with timeout
+├── report.rs          Report + build_report()  ← the UI's one entry point
+├── library.rs         scan()
+├── toolchain.rs       Toolchain: locate tools, versions, run with timeout
 ├── inspection/        inspect(): path → Inspection
-│   ├── tags.py          Mutagen reading (internal)
-│   ├── streams.py       FFprobe JSON parsing (internal)
-│   └── reconcile.py     merge the two sources (internal)
-├── decoding.py        decode(): path → SampleStream   ← the real seam
+│   ├── tags.rs          lofty reading, MP3 bitrate mode (internal)
+│   └── streams.rs       FFprobe JSON parsing (internal)
+├── decoding.rs        decode(): path → SampleStream + Outcome   ← the real seam
 ├── measurement/       measure(): SampleStream → SignalMeasurements
-│   ├── levels.py        peak, RMS, crest, full-scale (internal)
-│   └── spectrum.py      FFT, spectrogram, cutoff (v0.2, internal)
-├── assessment.py      assess(): Report → list[Observation]; rules table
-└── export.py          to_json / to_csv / to_markdown
+│   └── spectrum.rs      FFT bands and cutoff (internal)
+├── assessment.rs      assess(): evidence → Vec<Observation>; rules table
+└── export.rs          strict JSON
+tests/
+├── common/mod.rs      fixture recipes (FFmpeg lavfi), built on first use
+├── golden/            the Python v0.2 reports: the reference
+└── measure.rs · inspect.rs · assess.rs · report.rs · app.rs · toolchain.rs
 ```
-
-(`measurement/` is not named `signal/`, which would shadow the standard-library `signal` module.)
 
 ### Module interfaces
 
 | Module | Interface | Hides | Tested through |
 |---|---|---|---|
-| `report` | `build_report(path, toolchain, settings, cancel) -> Report` | Ordering of inspect → decode → measure → assess; turning each stage's failure into a problem while later stages still run | Fixture files, end to end |
-| `library` | `scan(root) -> Iterator[Path]`, lazy | Recursion, extension filter, permission errors, symlink loops | A temp directory tree |
-| `toolchain` | `Toolchain.detect() -> Toolchain`; `.versions`; `.run(args, timeout) -> ToolResult` | PATH lookup, Windows `.exe`, argument arrays (never a shell), timeout + kill, stderr capture | Real tools; tests skip when absent |
-| `inspection` | `inspect(path, toolchain) -> Inspection` (never raises for a bad file) | Mutagen parser chosen by detected container, FFprobe JSON, attached-pic filtering, which source wins, bitrate-mode detection | Generated fixture files |
-| `decoding` | `decode(path, toolchain, *, sample_rate, channels, timeout, cancel) -> Decoded` (`.stream` plus `.messages`, the decoder's stderr, complete once the stream is read) | FFmpeg arguments, raw `f32le` pipe reading, chunking, kill on timeout or cancel | Through `build_report()` |
-| `measurement` | `measure(stream, settings) -> SignalMeasurements` | Chunked accumulation, per-channel stats, dB conversion and `-inf` for silence | Synthetic NumPy streams (no files) |
-| `assessment` | `assess(inspection, signal, rules=DEFAULT_RULES) -> list[Observation]` (takes the evidence, not a Report, because a Report contains the observations) | Every rule and its thresholds | Hand-built evidence, table-driven |
-| `export` | `to_json(report)`, `to_csv(reports)`, `to_markdown(report) -> str` | Serialisation, escaping untrusted tag text, schema version | Golden files |
+| `report` | `build_report(path, toolchain, settings, cancel: Option<&AtomicBool>) -> Report` | Ordering of inspect → decode → measure → assess; turning each stage's failure into a problem while later stages still run | Fixture files, end to end, and against `tests/golden/` |
+| `library` | `scan(root) -> impl Iterator<Item = PathBuf>`, lazy | Recursion, extension filter, unreadable entries, symlink loops | Untested by agreement (low risk) |
+| `toolchain` | `Toolchain::detect()`; `.versions()`; `.run(exe, args, timeout) -> ToolResult` | PATH lookup, Windows `.exe`, argument arrays (never a shell), timeout + kill, stderr capture | Real tools; tests skip when absent |
+| `inspection` | `inspect(path, toolchain) -> Inspection` (never fails for a bad file) | lofty content probing, FFprobe JSON, attached-pic filtering, FFprobe filling tags lofty lacks, MP3 bitrate mode | Generated fixture files |
+| `decoding` | `decode(path, toolchain, rate, channels, timeout, cancel) -> Result<Decoded, DecodeError>` (`.stream`, plus `.outcome`: error, decoder messages and loudness, complete once the stream is drained) | FFmpeg arguments and the `ebur128` branch, pipe reading, chunking, kill on timeout or cancel | Through `build_report()` |
+| `measurement` | `measure(stream, &settings) -> SignalMeasurements` | One pass: levels, same-rail runs, channels, windowed silence, FFT bands, cutoff | Synthetic in-memory streams (no files) |
+| `assessment` | `assess(&inspection, signal, loudness) -> Vec<Observation>` (takes the evidence, not a Report, because a Report contains the observations) | Every rule and its thresholds | Hand-built evidence, table-driven |
+| `export` | `to_json(&report)`, `to_json_array(&[Report])`, `to_value(&report)` | Schema shape, `"-inf"` for infinite levels | Strict parsing in the report tests |
 
-`SampleStream` is `sample_rate`, `channels` and an iterator of `float32` arrays shaped `(frames, channels)`. It is the seam between decoding and measurement, and it has **two real adapters**: FFmpeg in production, and arrays generated in memory in tests. This is the only seam in the design that needs a stand-in. Every other module is tested against its real dependency.
+`SampleStream` is `sample_rate`, `channels` and an iterator of interleaved `f32` chunks. It is the seam between decoding and measurement, and it has **two real adapters**: FFmpeg in production, and vectors generated in memory in tests. This is the only seam in the design that needs a stand-in. Every other module is tested against its real dependency.
 
 ### Rules
 
-- The UI calls `scan()`, `build_report()` and `export.*` only. It never imports `inspection`, `decoding` or `measurement`.
-- Every module receives a `Toolchain`; none of them locates tools itself. Missing FFmpeg becomes a problem in the report, not an exception.
+- The UI calls `scan()`, `build_report()` and the export only. It never uses `inspection`, `decoding` or `measurement`.
+- Every module receives a `Toolchain`; none of them locates tools itself. Missing FFmpeg becomes a problem in the report, not an error.
 - Pure modules (`measurement`, `assessment`, `export`) do no I/O.
-- Test at each module's interface. A test that reaches into an internal file (`levels.py`, `reconcile.py`) is testing past the interface.
+- Test at each module's interface. A test that reaches into an internal file (`spectrum.rs`, `streams.rs`, `tags.rs`) is testing past the interface.
+- The UI's worker threads tag every message with the library *generation*; results from an older library are dropped. Analyze-all runs one worker per CPU core.
 
 ## 8. Report Schema
 
@@ -359,7 +363,7 @@ Changing a field's meaning or removing it bumps the `schema_version` major. Addi
 
 ## 9. Testing
 
-- **Fixtures are generated, never committed music.** `tests/conftest.py` builds them on the first test run into `tests/fixtures/generated/` (git-ignored), using FFmpeg's `lavfi` sources. Delete `.complete` there to rebuild. Edge cases:
+- **Fixtures are generated, never committed music.** `tests/common/mod.rs` builds them on first use into `tests/fixtures/generated/` (git-ignored), using FFmpeg's `lavfi` sources. Each file is built only if missing, the set is rebuilt when the recipes change, and a format whose encoder the local FFmpeg lacks is skipped. Edge cases:
   - a FLAC with damaged frames (probes fine, decodes with concealment);
   - a non-audio file with an `.mp3` extension;
   - an MP3 renamed to `.flac` (extension mismatch);
@@ -367,8 +371,10 @@ Changing a field's meaning or removing it bumps the `schema_version` major. Addi
   - a hard-clipped sine (full-scale runs);
   - pure digital silence (RMS = `-inf`).
 - **Measurement oracles are exact.** A 1 kHz sine at amplitude 0.5 must give a sample peak of −6.02 dBFS, RMS of −9.03 dBFS and a crest factor of 3.01 dB (±0.01). These run on synthetic `SampleStream`s with no files involved.
-- **Tool-dependent tests** are marked `@pytest.mark.ffmpeg` and skip cleanly when the toolchain is missing.
-- **Assessment tests** are table-driven: a hand-built report goes in, the expected rule IDs come out.
+- **Tool-dependent tests** skip cleanly when FFmpeg or a fixture's encoder is missing.
+- **Assessment tests** are table-driven: hand-built evidence goes in, the expected rule IDs come out.
+- **Reference comparison.** `tests/golden/` holds the Python v0.2 report for every fixture. `reports_match_the_python_reference_for_every_fixture` builds each report in Rust and compares every field (numbers to 1e-6; raw tag names and tool versions excluded, as lofty and Mutagen name some keys differently). The fixtures are deterministic, so it only holds with the FFmpeg version that recorded them (9.0); after an FFmpeg upgrade, regenerate the goldens from a reviewed run.
+- **Mutation checks.** Tests that pass on their first run are checked by deliberately breaking the code they cover; a test that still passes is tightened or the code is deleted.
 
 ## 10. Performance and Reliability
 
@@ -383,7 +389,7 @@ Changing a field's meaning or removing it bumps the `schema_version` major. Addi
 ## 11. Security and Privacy
 
 - Process files locally; never upload audio or tags.
-- Treat all tag text as untrusted: escape it for Rich markup (`[`/`]`) in the UI and for CSV/Markdown on export.
+- Treat all tag text as untrusted: control characters are shown as `�` in the UI (never sent to the terminal), and must be escaped for CSV/Markdown on export.
 - Pass subprocess arguments as lists, never shell strings. Never build commands from tag content.
 - Prefix file paths passed to FFmpeg with `file:` so a filename beginning with `-` or containing `:` cannot be read as an option or protocol.
 - Never write to source files.
@@ -408,6 +414,15 @@ Changing a field's meaning or removing it bumps the `schema_version` major. Addi
 - [ ] APE fixture: FFmpeg can decode Monkey's Audio but has no encoder; needs a real `.ape` file or the `mac` tool.
 - [x] Truncation check: decoded vs declared length (replaces FFprobe-vs-Mutagen duration reconciliation, for which no reproducible disagreement could be generated).
 - [ ] Mid-file cancellation test (currently only pre-cancelled is tested).
+
+### Rust rewrite (ADR 0003)
+
+- [x] Engine ported test-first; reports match the Python reference on all 22 fixtures.
+- [x] ratatui UI with the Python version's behaviour, plus analyze-all on one worker per CPU core.
+- [ ] Raw tags: lofty 0.25's generic view drops items it can't map (e.g. custom `TXXX` frames). Read format-specific tags for a complete raw view.
+- [ ] Prompt with path completion (the open prompt is plain text input).
+
+Measured on this machine (Windows, 16 logical cores, FFmpeg 9.0), 5-minute stereo FLAC: Python 1.92 s per report, Rust 1.11 s, of which FFmpeg's decode + true peak is ~0.95 s. TuneLens's own analysis went from 1.02 s to ~0.16 s. Library of 16 one-minute tracks: 4.13 s one at a time, 1.19 s with analyze-all (3.5×).
 
 ### v0.2 — Advanced signal analysis
 
@@ -444,33 +459,18 @@ Changing a field's meaning or removing it bumps the `schema_version` major. Addi
 
 ### Requirements
 
-- Python 3.12 or newer.
+- A Rust toolchain (1.85 or newer).
 - FFmpeg and FFprobe on PATH. Without them TuneLens still shows tags, and reports a problem for everything else.
 - A terminal with Unicode support.
 
-### Setup
+### Build and run
 
 ```bash
-python -m venv .venv
-
-# Linux/macOS
-source .venv/bin/activate
-
-# Windows PowerShell
-.venv\Scripts\Activate.ps1
-
-python -m pip install -e ".[dev]"
-python scripts/make_fixtures.py
-```
-
-### Run
-
-```bash
-tunelens [PATH]
-# or
-python -m tunelens [PATH]
-# or, without the UI:
-tunelens --json PATH...
+cargo build --release
+./target/release/tunelens [PATH]          # the TUI
+./target/release/tunelens --json PATH...  # reports as JSON, no UI
+# or, while developing:
+cargo run --release -- [PATH]
 ```
 
 `--json` prints one object when given a single file, and an array otherwise (even for a folder holding one file), so the output's shape depends only on the arguments. A missing path, or paths with no supported audio, is an error (exit code 2), not an empty result.
@@ -478,11 +478,10 @@ tunelens --json PATH...
 ### Checks
 
 ```bash
-pytest
-ruff check .
-ruff format --check .
-ffmpeg -version
-ffprobe -version
+cargo test                      # builds the fixtures on first run
+cargo clippy --all-targets
+cargo fmt --check
+cargo run --release --example batch_bench -- DIR   # library throughput
 ```
 
 ## 14. Acceptance Criteria
@@ -500,13 +499,14 @@ A release is ready when:
 
 ## 15. Key Design Decisions
 
-1. **TUI only.** Textual is the sole interface.
+1. **TUI only.** ratatui is the sole interface.
 2. **Local-first.** No network service for any core feature.
 3. **Observations, not scores.** [ADR 0001](docs/adr/0001-observations-not-a-quality-score.md).
-4. **FFmpeg as subprocess, Mutagen for tags.** [ADR 0002](docs/adr/0002-ffmpeg-as-subprocess-plus-mutagen.md).
-5. **Read-only.** Source files are never modified.
-6. **Deep modules, one UI entry point.** The UI calls `build_report()`; analysis stays out of the UI (§7).
-7. **Graceful capability detection.** A missing tool or unsupported codec becomes a problem in the report, never a crash.
+4. **FFmpeg as subprocess.** [ADR 0002](docs/adr/0002-ffmpeg-as-subprocess-plus-mutagen.md).
+5. **Rust and ratatui, with lofty for tags.** [ADR 0003](docs/adr/0003-rewrite-in-rust-with-ratatui.md).
+6. **Read-only.** Source files are never modified.
+7. **Deep modules, one UI entry point.** The UI calls `build_report()`; analysis stays out of the UI (§7).
+8. **Graceful capability detection.** A missing tool or unsupported codec becomes a problem in the report, never a crash.
 
 ## 16. Future Ideas
 
@@ -518,10 +518,9 @@ A release is ready when:
 
 ## 17. References
 
-- [Textual](https://textual.textualize.io/) · [Rich](https://rich.readthedocs.io/) · [Mutagen](https://mutagen.readthedocs.io/)
+- [ratatui](https://ratatui.rs/) · [crossterm](https://docs.rs/crossterm) · [lofty](https://docs.rs/lofty) · [rustfft](https://docs.rs/rustfft)
 - [FFmpeg](https://ffmpeg.org/documentation.html) · [FFmpeg `ebur128` filter](https://ffmpeg.org/ffmpeg-filters.html#ebur128-1)
 - [ITU-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770) (loudness and true peak) · [EBU R 128](https://tech.ebu.ch/publications/r128)
-- [NumPy](https://numpy.org/doc/) · [SciPy](https://docs.scipy.org/doc/scipy/) · [Pytest](https://docs.pytest.org/)
 
 ---
 

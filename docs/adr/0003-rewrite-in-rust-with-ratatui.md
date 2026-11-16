@@ -20,4 +20,6 @@ The working Python v0.2 (Textual, Mutagen, NumPy) is being replaced by a Rust im
 ## Consequences
 
 - Python's history stays on `master` up to commit `43ff241` for reference.
-- Some 0.1 dB-level and tag-name differences from the Python reports are expected; anything beyond the stated tolerances is a bug in one of the two.
+- The comparison against `tests/golden/` passes on all 22 fixtures with numbers to 1e-6. The only difference found during the port was a band label: Python's `round()` rounds ties to even (31.25 Hz → 31.2), Rust's away from zero (31.3); the Rust code now uses `round_ties_even`.
+- **Raw tags are narrower than Mutagen's.** lofty 0.25's generic tag view drops items whose key it can't map (custom `TXXX` frames, for example). Fixing this means reading format-specific tags; it's on the roadmap.
+- Measured outcome (5-minute stereo FLAC): Python 1.92 s per report, Rust 1.11 s, with FFmpeg's decode and true peak taking ~0.95 s of that. Analyze-all now uses one worker per CPU core: 3.5× on a 16-file library on a 16-thread machine.
