@@ -2,7 +2,10 @@
 //! what it may indicate, and what cannot be known from the file alone.
 
 pub mod assessment;
+pub mod decoding;
+pub mod export;
 pub mod inspection;
 pub mod measurement;
 pub mod model;
+pub mod report;
 pub mod toolchain;

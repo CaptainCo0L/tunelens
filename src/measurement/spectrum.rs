@@ -111,7 +111,8 @@ impl Spectrum {
             } else {
                 f64::NEG_INFINITY
             };
-            out.push(((centre * 10.0).round() / 10.0, level));
+            // Ties to even, as Python's round(): 31.25 Hz is labelled 31.2, not 31.3.
+            out.push(((centre * 10.0).round_ties_even() / 10.0, level));
         }
         out
     }
