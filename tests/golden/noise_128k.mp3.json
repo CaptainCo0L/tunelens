@@ -1,0 +1,243 @@
+{
+  "schema_version": "1.1",
+  "tunelens_version": "0.1.0",
+  "file": {
+    "path": "noise_128k.mp3",
+    "name": "noise_128k.mp3",
+    "size_bytes": 48944,
+    "extension_mismatch": false
+  },
+  "audio": {
+    "container": "mp3",
+    "codec": "mp3",
+    "codec_profile": null,
+    "lossless": false,
+    "duration_seconds": 3.0,
+    "stream_bitrate_bps": 128000,
+    "container_bitrate_bps": 130517,
+    "bitrate_mode": "CBR",
+    "sample_rate_hz": 44100,
+    "bit_depth": null,
+    "sample_format": "fltp",
+    "channels": 2,
+    "channel_layout": "stereo",
+    "encoder": "Lavf63.1.100",
+    "audio_stream_count": 1
+  },
+  "tags": {
+    "common": {},
+    "raw": {
+      "TSSE": [
+        "Lavf63.1.100"
+      ]
+    },
+    "artwork": [],
+    "read": true
+  },
+  "signal": {
+    "settings": {
+      "full_scale_threshold_dbfs": -0.1,
+      "silence_threshold_dbfs": -60.0,
+      "rms_reference": "unweighted, full-scale square = 0 dBFS"
+    },
+    "sample_peak_dbfs": -9.708998450336608,
+    "rms_dbfs": -19.87587327175521,
+    "crest_factor_db": 10.166874821418602,
+    "full_scale_samples": 0,
+    "longest_full_scale_run": 0,
+    "decoded_frames": 132300,
+    "analysis_sample_rate_hz": 44100,
+    "dc_offset": [
+      -0.0003580617803056132,
+      -0.0003580617803056132
+    ],
+    "channel_balance_db": 0.0,
+    "stereo_correlation": 0.9999999999999383,
+    "leading_silence_s": 0.0,
+    "trailing_silence_s": 0.0,
+    "longest_inner_silence_s": 0.0,
+    "spectrum_bands": [
+      [
+        24.8,
+        -55.91218404714966
+      ],
+      [
+        31.2,
+        -54.07366478724887
+      ],
+      [
+        39.4,
+        -52.48657532584581
+      ],
+      [
+        49.6,
+        -52.39704086572958
+      ],
+      [
+        62.5,
+        -49.031834486567064
+      ],
+      [
+        78.7,
+        -49.70657745966061
+      ],
+      [
+        99.2,
+        -48.0032491320549
+      ],
+      [
+        125.0,
+        -47.68585302611641
+      ],
+      [
+        157.5,
+        -46.253347570130444
+      ],
+      [
+        198.4,
+        -44.62569133622081
+      ],
+      [
+        250.0,
+        -44.20524736410464
+      ],
+      [
+        315.0,
+        -44.46788888957581
+      ],
+      [
+        396.9,
+        -42.79322780624668
+      ],
+      [
+        500.0,
+        -41.1498099561375
+      ],
+      [
+        630.0,
+        -40.64010558506255
+      ],
+      [
+        793.7,
+        -39.211322336780356
+      ],
+      [
+        1000.0,
+        -38.60634601297999
+      ],
+      [
+        1259.9,
+        -37.51018741332196
+      ],
+      [
+        1587.4,
+        -36.344933126984095
+      ],
+      [
+        2000.0,
+        -35.43117384871097
+      ],
+      [
+        2519.8,
+        -34.26011786053647
+      ],
+      [
+        3174.8,
+        -33.197162301210945
+      ],
+      [
+        4000.0,
+        -32.49036805572337
+      ],
+      [
+        5039.7,
+        -31.45378488900321
+      ],
+      [
+        6349.6,
+        -30.290754797534323
+      ],
+      [
+        8000.0,
+        -29.467712677511532
+      ],
+      [
+        10079.4,
+        -28.433671048881656
+      ],
+      [
+        12699.2,
+        -27.331200174988183
+      ],
+      [
+        16000.0,
+        -28.52340484397137
+      ],
+      [
+        20158.7,
+        -124.96304620630201
+      ]
+    ],
+    "spectral_cutoff_hz": 16758.21533203125
+  },
+  "loudness": {
+    "integrated_lufs": -13.8,
+    "loudness_range_lu": 20.0,
+    "true_peak_dbtp": -9.4
+  },
+  "observations": [
+    {
+      "rule": "lossy.low_bitrate",
+      "observed": {
+        "codec": "mp3",
+        "bitrate_bps": 128000,
+        "threshold_bps": 192000
+      },
+      "why_it_matters": "Lossy codecs discard more audible detail at lower bitrates.",
+      "limitations": [
+        "Audibility depends on encoder, material and listener.",
+        "Modern encoders can be transparent below this threshold."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "tags.missing_common",
+      "observed": {
+        "missing": [
+          "title",
+          "artist",
+          "album"
+        ]
+      },
+      "why_it_matters": "Players and libraries sort and display by these tags.",
+      "limitations": [
+        "Some players fall back to folder and file names."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "tags.no_artwork",
+      "observed": {
+        "artwork_count": 0
+      },
+      "why_it_matters": "Players show no cover for this file.",
+      "limitations": [
+        "Artwork may live in a folder image (cover.jpg) instead."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "signal.mono_as_stereo",
+      "observed": {
+        "stereo_correlation": 1.0,
+        "channel_balance_db": 0.0
+      },
+      "why_it_matters": "Both channels carry the same audio: a mono recording stored as stereo.",
+      "limitations": [
+        "Not a defect for mono-era recordings; it only costs storage."
+      ],
+      "severity": "info"
+    }
+  ],
+  "problems": []
+}

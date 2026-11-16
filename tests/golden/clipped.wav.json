@@ -1,0 +1,230 @@
+{
+  "schema_version": "1.1",
+  "tunelens_version": "0.1.0",
+  "file": {
+    "path": "clipped.wav",
+    "name": "clipped.wav",
+    "size_bytes": 96078,
+    "extension_mismatch": false
+  },
+  "audio": {
+    "container": "wav",
+    "codec": "pcm_s16le",
+    "codec_profile": null,
+    "lossless": true,
+    "duration_seconds": 1.0,
+    "stream_bitrate_bps": 768000,
+    "container_bitrate_bps": 768624,
+    "bitrate_mode": null,
+    "sample_rate_hz": 48000,
+    "bit_depth": 16,
+    "sample_format": "s16",
+    "channels": 1,
+    "channel_layout": null,
+    "encoder": "Lavf63.1.100",
+    "audio_stream_count": 1
+  },
+  "tags": {
+    "common": {},
+    "raw": {
+      "ffprobe:encoder": [
+        "Lavf63.1.100"
+      ]
+    },
+    "artwork": [],
+    "read": true
+  },
+  "signal": {
+    "settings": {
+      "full_scale_threshold_dbfs": -0.1,
+      "silence_threshold_dbfs": -60.0,
+      "rms_reference": "unweighted, full-scale square = 0 dBFS"
+    },
+    "sample_peak_dbfs": 0.0,
+    "rms_dbfs": -1.5414239749080698,
+    "crest_factor_db": 1.5414239749080698,
+    "full_scale_samples": 26000,
+    "longest_full_scale_run": 13,
+    "decoded_frames": 48000,
+    "analysis_sample_rate_hz": 48000,
+    "dc_offset": [
+      -8.265177408854166e-06
+    ],
+    "channel_balance_db": null,
+    "stereo_correlation": null,
+    "leading_silence_s": 0.0,
+    "trailing_silence_s": 0.0,
+    "longest_inner_silence_s": 0.0,
+    "spectrum_bands": [
+      [
+        24.8,
+        -145.49711072002447
+      ],
+      [
+        31.2,
+        -145.46887973888443
+      ],
+      [
+        39.4,
+        -142.40242168732777
+      ],
+      [
+        49.6,
+        -142.30607763553306
+      ],
+      [
+        62.5,
+        -142.18501451994683
+      ],
+      [
+        78.7,
+        -138.94548849553982
+      ],
+      [
+        99.2,
+        -138.5678425075934
+      ],
+      [
+        125.0,
+        -138.11094184988232
+      ],
+      [
+        157.5,
+        -134.92770565884277
+      ],
+      [
+        198.4,
+        -133.15344488189882
+      ],
+      [
+        250.0,
+        -131.08585183833821
+      ],
+      [
+        315.0,
+        -127.1694313937945
+      ],
+      [
+        396.9,
+        -122.76193738094115
+      ],
+      [
+        500.0,
+        -116.94831467511902
+      ],
+      [
+        630.0,
+        -107.11633568080867
+      ],
+      [
+        793.7,
+        -84.52769528649901
+      ],
+      [
+        1000.0,
+        -1.6413320215142693
+      ],
+      [
+        1259.9,
+        -87.57752830161145
+      ],
+      [
+        1587.4,
+        -114.44067407782904
+      ],
+      [
+        2000.0,
+        -103.29940261551357
+      ],
+      [
+        2519.8,
+        -138.33363454263687
+      ],
+      [
+        3174.8,
+        -18.153193442166792
+      ],
+      [
+        4000.0,
+        -120.92038682479128
+      ],
+      [
+        5039.7,
+        -37.37943528169263
+      ],
+      [
+        6349.6,
+        -34.12111343684685
+      ],
+      [
+        8000.0,
+        -117.98689794705602
+      ],
+      [
+        10079.4,
+        -42.07021666207104
+      ],
+      [
+        12699.2,
+        -80.04204555696691
+      ],
+      [
+        16000.0,
+        -48.98934952006209
+      ],
+      [
+        20158.7,
+        -55.71011242908901
+      ]
+    ],
+    "spectral_cutoff_hz": null
+  },
+  "loudness": {
+    "integrated_lufs": -1.4,
+    "loudness_range_lu": 0.0,
+    "true_peak_dbtp": 0.0
+  },
+  "observations": [
+    {
+      "rule": "tags.missing_common",
+      "observed": {
+        "missing": [
+          "title",
+          "artist",
+          "album"
+        ]
+      },
+      "why_it_matters": "Players and libraries sort and display by these tags.",
+      "limitations": [
+        "Some players fall back to folder and file names."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "tags.no_artwork",
+      "observed": {
+        "artwork_count": 0
+      },
+      "why_it_matters": "Players show no cover for this file.",
+      "limitations": [
+        "Artwork may live in a folder image (cover.jpg) instead."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "signal.full_scale_runs",
+      "observed": {
+        "longest_full_scale_run": 13,
+        "full_scale_samples": 26000,
+        "threshold_run": 4
+      },
+      "why_it_matters": "Consecutive samples pinned at full scale are the signature of clipping.",
+      "limitations": [
+        "Some masters are deliberately limited to full scale.",
+        "Sample-domain only: inter-sample overs are not detected (see true peak)."
+      ],
+      "severity": "warning"
+    }
+  ],
+  "problems": []
+}

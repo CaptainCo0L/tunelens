@@ -1,0 +1,246 @@
+{
+  "schema_version": "1.1",
+  "tunelens_version": "0.1.0",
+  "file": {
+    "path": "damaged.flac",
+    "name": "damaged.flac",
+    "size_bytes": 128847,
+    "extension_mismatch": false
+  },
+  "audio": {
+    "container": "flac",
+    "codec": "flac",
+    "codec_profile": null,
+    "lossless": true,
+    "duration_seconds": 2.0,
+    "stream_bitrate_bps": null,
+    "container_bitrate_bps": 515388,
+    "bitrate_mode": null,
+    "sample_rate_hz": 48000,
+    "bit_depth": 24,
+    "sample_format": "s32",
+    "channels": 2,
+    "channel_layout": "stereo",
+    "encoder": "Lavf63.1.100",
+    "audio_stream_count": 1
+  },
+  "tags": {
+    "common": {
+      "title": "Test Tone",
+      "artist": "TuneLens",
+      "album": "Fixtures"
+    },
+    "raw": {
+      "title": [
+        "Test Tone"
+      ],
+      "encoder": [
+        "Lavf63.1.100"
+      ],
+      "album": [
+        "Fixtures"
+      ],
+      "artist": [
+        "TuneLens"
+      ]
+    },
+    "artwork": [],
+    "read": true
+  },
+  "signal": {
+    "settings": {
+      "full_scale_threshold_dbfs": -0.1,
+      "silence_threshold_dbfs": -60.0,
+      "rms_reference": "unweighted, full-scale square = 0 dBFS"
+    },
+    "sample_peak_dbfs": -6.020599913279624,
+    "rms_dbfs": -9.031214269063048,
+    "crest_factor_db": 3.0106143557834235,
+    "full_scale_samples": 0,
+    "longest_full_scale_run": 0,
+    "decoded_frames": 90880,
+    "analysis_sample_rate_hz": 48000,
+    "dc_offset": [
+      4.7149936812864225e-06,
+      4.7149936812864225e-06
+    ],
+    "channel_balance_db": 0.0,
+    "stereo_correlation": 0.9999999999999077,
+    "leading_silence_s": 0.0,
+    "trailing_silence_s": 0.0,
+    "longest_inner_silence_s": 0.0,
+    "spectrum_bands": [
+      [
+        24.8,
+        -94.893450540781
+      ],
+      [
+        31.2,
+        -94.57520694547375
+      ],
+      [
+        39.4,
+        -91.0031164861119
+      ],
+      [
+        49.6,
+        -90.1901050862378
+      ],
+      [
+        62.5,
+        -89.32779228195356
+      ],
+      [
+        78.7,
+        -85.02499547672312
+      ],
+      [
+        99.2,
+        -83.43047862637019
+      ],
+      [
+        125.0,
+        -81.98740382607177
+      ],
+      [
+        157.5,
+        -77.78456616074726
+      ],
+      [
+        198.4,
+        -75.14932992905453
+      ],
+      [
+        250.0,
+        -72.64321723899602
+      ],
+      [
+        315.0,
+        -68.7865291527444
+      ],
+      [
+        396.9,
+        -65.24653584119838
+      ],
+      [
+        500.0,
+        -61.50294370254944
+      ],
+      [
+        630.0,
+        -56.30036348981594
+      ],
+      [
+        793.7,
+        -47.7820432671554
+      ],
+      [
+        1000.0,
+        -9.033163064366025
+      ],
+      [
+        1259.9,
+        -46.31316952921026
+      ],
+      [
+        1587.4,
+        -52.46253570896583
+      ],
+      [
+        2000.0,
+        -55.501917388617684
+      ],
+      [
+        2519.8,
+        -57.55346572756562
+      ],
+      [
+        3174.8,
+        -59.08572171440116
+      ],
+      [
+        4000.0,
+        -60.43274987174311
+      ],
+      [
+        5039.7,
+        -61.593284024454874
+      ],
+      [
+        6349.6,
+        -62.63095535097982
+      ],
+      [
+        8000.0,
+        -63.5707658087783
+      ],
+      [
+        10079.4,
+        -64.38651216735842
+      ],
+      [
+        12699.2,
+        -65.03029985667992
+      ],
+      [
+        16000.0,
+        -65.4198428580255
+      ],
+      [
+        20158.7,
+        -65.39333621577681
+      ]
+    ],
+    "spectral_cutoff_hz": null
+  },
+  "loudness": {
+    "integrated_lufs": -6.0,
+    "loudness_range_lu": 0.0,
+    "true_peak_dbtp": -5.5
+  },
+  "observations": [
+    {
+      "rule": "lossless.high_resolution",
+      "observed": {
+        "sample_rate_hz": 48000,
+        "bit_depth": 24
+      },
+      "why_it_matters": "High-resolution parameters are often marketed as higher quality.",
+      "limitations": [
+        "Encoding parameters do not establish the resolution of the source recording.",
+        "The file may be upsampled or padded from a lower-resolution source."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "tags.no_artwork",
+      "observed": {
+        "artwork_count": 0
+      },
+      "why_it_matters": "Players show no cover for this file.",
+      "limitations": [
+        "Artwork may live in a folder image (cover.jpg) instead."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "signal.mono_as_stereo",
+      "observed": {
+        "stereo_correlation": 1.0,
+        "channel_balance_db": 0.0
+      },
+      "why_it_matters": "Both channels carry the same audio: a mono recording stored as stereo.",
+      "limitations": [
+        "Not a defect for mono-era recordings; it only costs storage."
+      ],
+      "severity": "info"
+    }
+  ],
+  "problems": [
+    {
+      "stage": "decode",
+      "message": "Decoder reported errors; measurements include concealed audio",
+      "detail": "[flac @ 0000023b81e9ba40] [error] invalid subframe padding\n[flac @ 0000023b81e9ba40] [error] decode_frame() failed\n[aist#0:0/flac @ 0000023b839d0d40] [dec:flac @ 0000023b839d8840] [error] Decoding error: Invalid data found when processing input"
+    }
+  ]
+}

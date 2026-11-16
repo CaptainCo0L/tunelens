@@ -1,0 +1,230 @@
+{
+  "schema_version": "1.1",
+  "tunelens_version": "0.1.0",
+  "file": {
+    "path": "low.mp3",
+    "name": "low.mp3",
+    "size_bytes": 24812,
+    "extension_mismatch": false
+  },
+  "audio": {
+    "container": "mp3",
+    "codec": "mp3",
+    "codec_profile": null,
+    "lossless": false,
+    "duration_seconds": 2.0,
+    "stream_bitrate_bps": 96000,
+    "container_bitrate_bps": 99248,
+    "bitrate_mode": "CBR",
+    "sample_rate_hz": 48000,
+    "bit_depth": null,
+    "sample_format": "fltp",
+    "channels": 1,
+    "channel_layout": "mono",
+    "encoder": "Lavf63.1.100",
+    "audio_stream_count": 1
+  },
+  "tags": {
+    "common": {},
+    "raw": {
+      "TSSE": [
+        "Lavf63.1.100"
+      ]
+    },
+    "artwork": [],
+    "read": true
+  },
+  "signal": {
+    "settings": {
+      "full_scale_threshold_dbfs": -0.1,
+      "silence_threshold_dbfs": -60.0,
+      "rms_reference": "unweighted, full-scale square = 0 dBFS"
+    },
+    "sample_peak_dbfs": -18.44196562035888,
+    "rms_dbfs": -21.519260423552062,
+    "crest_factor_db": 3.0772948031931833,
+    "full_scale_samples": 0,
+    "longest_full_scale_run": 0,
+    "decoded_frames": 96000,
+    "analysis_sample_rate_hz": 48000,
+    "dc_offset": [
+      1.0920569426768149e-07
+    ],
+    "channel_balance_db": null,
+    "stereo_correlation": null,
+    "leading_silence_s": 0.0,
+    "trailing_silence_s": 0.0,
+    "longest_inner_silence_s": 0.0,
+    "spectrum_bands": [
+      [
+        24.8,
+        -165.68721444831624
+      ],
+      [
+        31.2,
+        -164.73516944960102
+      ],
+      [
+        39.4,
+        -160.46232619681885
+      ],
+      [
+        49.6,
+        -160.78750021984035
+      ],
+      [
+        62.5,
+        -162.3675315561856
+      ],
+      [
+        78.7,
+        -156.67374249999023
+      ],
+      [
+        99.2,
+        -157.60044188372382
+      ],
+      [
+        125.0,
+        -156.66215556563347
+      ],
+      [
+        157.5,
+        -154.67286534070473
+      ],
+      [
+        198.4,
+        -152.00271282845245
+      ],
+      [
+        250.0,
+        -150.1859891931858
+      ],
+      [
+        315.0,
+        -146.92231080462403
+      ],
+      [
+        396.9,
+        -142.3253908315853
+      ],
+      [
+        500.0,
+        -117.10654909754294
+      ],
+      [
+        630.0,
+        -126.95441174402079
+      ],
+      [
+        793.7,
+        -104.40748409718245
+      ],
+      [
+        1000.0,
+        -21.51926389727198
+      ],
+      [
+        1259.9,
+        -107.43725057004157
+      ],
+      [
+        1587.4,
+        -134.20038191715489
+      ],
+      [
+        2000.0,
+        -144.8871777939094
+      ],
+      [
+        2519.8,
+        -132.03275303575762
+      ],
+      [
+        3174.8,
+        -112.19956014642251
+      ],
+      [
+        4000.0,
+        -142.28681910213803
+      ],
+      [
+        5039.7,
+        -111.1450708014909
+      ],
+      [
+        6349.6,
+        -112.71838312079669
+      ],
+      [
+        8000.0,
+        -136.32412734928147
+      ],
+      [
+        10079.4,
+        -108.84366934055257
+      ],
+      [
+        12699.2,
+        -113.91733663356067
+      ],
+      [
+        16000.0,
+        -107.88806973531248
+      ],
+      [
+        20158.7,
+        -125.18916456101323
+      ]
+    ],
+    "spectral_cutoff_hz": null
+  },
+  "loudness": {
+    "integrated_lufs": -21.5,
+    "loudness_range_lu": 0.0,
+    "true_peak_dbtp": -18.4
+  },
+  "observations": [
+    {
+      "rule": "lossy.low_bitrate",
+      "observed": {
+        "codec": "mp3",
+        "bitrate_bps": 96000,
+        "threshold_bps": 192000
+      },
+      "why_it_matters": "Lossy codecs discard more audible detail at lower bitrates.",
+      "limitations": [
+        "Audibility depends on encoder, material and listener.",
+        "Modern encoders can be transparent below this threshold."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "tags.missing_common",
+      "observed": {
+        "missing": [
+          "title",
+          "artist",
+          "album"
+        ]
+      },
+      "why_it_matters": "Players and libraries sort and display by these tags.",
+      "limitations": [
+        "Some players fall back to folder and file names."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "tags.no_artwork",
+      "observed": {
+        "artwork_count": 0
+      },
+      "why_it_matters": "Players show no cover for this file.",
+      "limitations": [
+        "Artwork may live in a folder image (cover.jpg) instead."
+      ],
+      "severity": "info"
+    }
+  ],
+  "problems": []
+}

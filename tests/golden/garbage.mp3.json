@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.1",
+  "tunelens_version": "0.1.0",
+  "file": {
+    "path": "garbage.mp3",
+    "name": "garbage.mp3",
+    "size_bytes": 1088,
+    "extension_mismatch": null
+  },
+  "audio": {
+    "container": null,
+    "codec": null,
+    "codec_profile": null,
+    "lossless": null,
+    "duration_seconds": null,
+    "stream_bitrate_bps": null,
+    "container_bitrate_bps": null,
+    "bitrate_mode": null,
+    "sample_rate_hz": null,
+    "bit_depth": null,
+    "sample_format": null,
+    "channels": null,
+    "channel_layout": null,
+    "encoder": null,
+    "audio_stream_count": 0
+  },
+  "tags": {
+    "common": {},
+    "raw": {},
+    "artwork": null,
+    "read": false
+  },
+  "signal": null,
+  "loudness": null,
+  "observations": [],
+  "problems": [
+    {
+      "stage": "inspect",
+      "message": "ffprobe could not read the file",
+      "detail": "[mp3 @ 000001cbd8831780] Failed to find two consecutive MPEG audio frames.\nfile:D:\\Projects\\audio_file_analyzer\\tests\\fixtures\\generated\\garbage.mp3: Invalid data found when processing input"
+    },
+    {
+      "stage": "inspect",
+      "message": "Tags could not be parsed",
+      "detail": "HeaderNotFoundError: can't sync to MPEG frame"
+    },
+    {
+      "stage": "decode",
+      "message": "No decodable audio stream",
+      "detail": null
+    }
+  ]
+}

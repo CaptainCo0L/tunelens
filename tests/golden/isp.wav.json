@@ -1,0 +1,241 @@
+{
+  "schema_version": "1.1",
+  "tunelens_version": "0.1.0",
+  "file": {
+    "path": "isp.wav",
+    "name": "isp.wav",
+    "size_bytes": 192092,
+    "extension_mismatch": false
+  },
+  "audio": {
+    "container": "wav",
+    "codec": "pcm_f32le",
+    "codec_profile": null,
+    "lossless": true,
+    "duration_seconds": 1.0,
+    "stream_bitrate_bps": 1536000,
+    "container_bitrate_bps": 1536736,
+    "bitrate_mode": null,
+    "sample_rate_hz": 48000,
+    "bit_depth": 32,
+    "sample_format": "flt",
+    "channels": 1,
+    "channel_layout": null,
+    "encoder": "Lavf63.1.100",
+    "audio_stream_count": 1
+  },
+  "tags": {
+    "common": {},
+    "raw": {
+      "ffprobe:encoder": [
+        "Lavf63.1.100"
+      ]
+    },
+    "artwork": [],
+    "read": true
+  },
+  "signal": {
+    "settings": {
+      "full_scale_threshold_dbfs": -0.1,
+      "silence_threshold_dbfs": -60.0,
+      "rms_reference": "unweighted, full-scale square = 0 dBFS"
+    },
+    "sample_peak_dbfs": 0.0,
+    "rms_dbfs": -0.621479060263422,
+    "crest_factor_db": 0.621479060263422,
+    "full_scale_samples": 38509,
+    "longest_full_scale_run": 2,
+    "decoded_frames": 48000,
+    "analysis_sample_rate_hz": 48000,
+    "dc_offset": [
+      3.8562575355172156e-13
+    ],
+    "channel_balance_db": null,
+    "stereo_correlation": null,
+    "leading_silence_s": 0.0,
+    "trailing_silence_s": 0.0,
+    "longest_inner_silence_s": 0.0,
+    "spectrum_bands": [
+      [
+        24.8,
+        -158.24341365428995
+      ],
+      [
+        31.2,
+        -158.18946384103464
+      ],
+      [
+        39.4,
+        -155.2354829914667
+      ],
+      [
+        49.6,
+        -155.1957520732702
+      ],
+      [
+        62.5,
+        -155.22727719400564
+      ],
+      [
+        78.7,
+        -152.18536522176012
+      ],
+      [
+        99.2,
+        -152.1740906311229
+      ],
+      [
+        125.0,
+        -152.15021745605503
+      ],
+      [
+        157.5,
+        -149.98950935862052
+      ],
+      [
+        198.4,
+        -149.29287771320023
+      ],
+      [
+        250.0,
+        -148.73317856678182
+      ],
+      [
+        315.0,
+        -147.11418101110075
+      ],
+      [
+        396.9,
+        -146.18515092737508
+      ],
+      [
+        500.0,
+        -145.40739777727447
+      ],
+      [
+        630.0,
+        -144.2081453516852
+      ],
+      [
+        793.7,
+        -143.09091638591556
+      ],
+      [
+        1000.0,
+        -142.1251783903749
+      ],
+      [
+        1259.9,
+        -140.930666383512
+      ],
+      [
+        1587.4,
+        -139.71248023255905
+      ],
+      [
+        2000.0,
+        -138.39926265539154
+      ],
+      [
+        2519.8,
+        -136.8950211498416
+      ],
+      [
+        3174.8,
+        -135.02221685413934
+      ],
+      [
+        4000.0,
+        -132.73305489134532
+      ],
+      [
+        5039.7,
+        -129.6471214680414
+      ],
+      [
+        6349.6,
+        -125.17972614182632
+      ],
+      [
+        8000.0,
+        -117.78862534891987
+      ],
+      [
+        10079.4,
+        -97.56347269303413
+      ],
+      [
+        12699.2,
+        -0.27372406815021233
+      ],
+      [
+        16000.0,
+        -113.07693911033593
+      ],
+      [
+        20158.7,
+        -125.3273319270663
+      ]
+    ],
+    "spectral_cutoff_hz": null
+  },
+  "loudness": {
+    "integrated_lufs": 3.1,
+    "loudness_range_lu": 0.0,
+    "true_peak_dbtp": 3.0
+  },
+  "observations": [
+    {
+      "rule": "lossless.high_resolution",
+      "observed": {
+        "sample_rate_hz": 48000,
+        "bit_depth": 32
+      },
+      "why_it_matters": "High-resolution parameters are often marketed as higher quality.",
+      "limitations": [
+        "Encoding parameters do not establish the resolution of the source recording.",
+        "The file may be upsampled or padded from a lower-resolution source."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "tags.missing_common",
+      "observed": {
+        "missing": [
+          "title",
+          "artist",
+          "album"
+        ]
+      },
+      "why_it_matters": "Players and libraries sort and display by these tags.",
+      "limitations": [
+        "Some players fall back to folder and file names."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "tags.no_artwork",
+      "observed": {
+        "artwork_count": 0
+      },
+      "why_it_matters": "Players show no cover for this file.",
+      "limitations": [
+        "Artwork may live in a folder image (cover.jpg) instead."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "signal.true_peak_over",
+      "observed": {
+        "true_peak_dbtp": 3.0
+      },
+      "why_it_matters": "The reconstructed waveform exceeds full scale between samples, so it can clip in a DAC or when re-encoded to a lossy format.",
+      "limitations": [
+        "Whether it is audible depends on the playback chain.",
+        "Measured to 0.1 dB by FFmpeg's ebur128 (4x oversampling)."
+      ],
+      "severity": "warning"
+    }
+  ],
+  "problems": []
+}

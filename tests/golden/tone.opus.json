@@ -1,0 +1,227 @@
+{
+  "schema_version": "1.1",
+  "tunelens_version": "0.1.0",
+  "file": {
+    "path": "tone.opus",
+    "name": "tone.opus",
+    "size_bytes": 46209,
+    "extension_mismatch": false
+  },
+  "audio": {
+    "container": "ogg",
+    "codec": "opus",
+    "codec_profile": null,
+    "lossless": false,
+    "duration_seconds": 2.0065,
+    "stream_bitrate_bps": null,
+    "container_bitrate_bps": 184237,
+    "bitrate_mode": null,
+    "sample_rate_hz": 48000,
+    "bit_depth": null,
+    "sample_format": "fltp",
+    "channels": 2,
+    "channel_layout": "stereo",
+    "encoder": null,
+    "audio_stream_count": 1
+  },
+  "tags": {
+    "common": {
+      "title": "Test Tone",
+      "artist": "TuneLens",
+      "album": "Fixtures"
+    },
+    "raw": {
+      "title": [
+        "Test Tone"
+      ],
+      "encoder": [
+        "Lavc63.1.100 libopus"
+      ],
+      "album": [
+        "Fixtures"
+      ],
+      "artist": [
+        "TuneLens"
+      ]
+    },
+    "artwork": [],
+    "read": true
+  },
+  "signal": {
+    "settings": {
+      "full_scale_threshold_dbfs": -0.1,
+      "silence_threshold_dbfs": -60.0,
+      "rms_reference": "unweighted, full-scale square = 0 dBFS"
+    },
+    "sample_peak_dbfs": -5.886825395819332,
+    "rms_dbfs": -9.038210110087856,
+    "crest_factor_db": 3.1513847142685245,
+    "full_scale_samples": 0,
+    "longest_full_scale_run": 0,
+    "decoded_frames": 96000,
+    "analysis_sample_rate_hz": 48000,
+    "dc_offset": [
+      -3.755376571205223e-05,
+      -3.755376581815994e-05
+    ],
+    "channel_balance_db": -1.3885929787491708e-10,
+    "stereo_correlation": 0.9999999999999494,
+    "leading_silence_s": 0.0,
+    "trailing_silence_s": 0.0,
+    "longest_inner_silence_s": 0.0,
+    "spectrum_bands": [
+      [
+        24.8,
+        -114.20035337530751
+      ],
+      [
+        31.2,
+        -116.12663206570554
+      ],
+      [
+        39.4,
+        -122.3752029473857
+      ],
+      [
+        49.6,
+        -114.94522664399896
+      ],
+      [
+        62.5,
+        -127.28395794861606
+      ],
+      [
+        78.7,
+        -117.8917076707912
+      ],
+      [
+        99.2,
+        -117.95420091230159
+      ],
+      [
+        125.0,
+        -123.59481839577617
+      ],
+      [
+        157.5,
+        -119.49266487490968
+      ],
+      [
+        198.4,
+        -115.50188778165575
+      ],
+      [
+        250.0,
+        -111.9712929580259
+      ],
+      [
+        315.0,
+        -105.22326708447358
+      ],
+      [
+        396.9,
+        -102.23249724581414
+      ],
+      [
+        500.0,
+        -92.56452592118566
+      ],
+      [
+        630.0,
+        -85.26947914457173
+      ],
+      [
+        793.7,
+        -70.59132953045606
+      ],
+      [
+        1000.0,
+        -9.034983849314296
+      ],
+      [
+        1259.9,
+        -79.87386186625312
+      ],
+      [
+        1587.4,
+        -103.72150670913086
+      ],
+      [
+        2000.0,
+        -107.98069411320937
+      ],
+      [
+        2519.8,
+        -126.5721916904566
+      ],
+      [
+        3174.8,
+        -127.0873421065687
+      ],
+      [
+        4000.0,
+        -139.22062100974946
+      ],
+      [
+        5039.7,
+        -149.8355680388012
+      ],
+      [
+        6349.6,
+        -152.73018604344932
+      ],
+      [
+        8000.0,
+        -157.97501223386334
+      ],
+      [
+        10079.4,
+        -161.56168036240103
+      ],
+      [
+        12699.2,
+        -164.5778171354169
+      ],
+      [
+        16000.0,
+        -163.54116155925027
+      ],
+      [
+        20158.7,
+        -161.94570202444044
+      ]
+    ],
+    "spectral_cutoff_hz": 7945.3125
+  },
+  "loudness": {
+    "integrated_lufs": -6.0,
+    "loudness_range_lu": 0.0,
+    "true_peak_dbtp": -5.9
+  },
+  "observations": [
+    {
+      "rule": "tags.no_artwork",
+      "observed": {
+        "artwork_count": 0
+      },
+      "why_it_matters": "Players show no cover for this file.",
+      "limitations": [
+        "Artwork may live in a folder image (cover.jpg) instead."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "signal.mono_as_stereo",
+      "observed": {
+        "stereo_correlation": 1.0,
+        "channel_balance_db": -0.0
+      },
+      "why_it_matters": "Both channels carry the same audio: a mono recording stored as stereo.",
+      "limitations": [
+        "Not a defect for mono-era recordings; it only costs storage."
+      ],
+      "severity": "info"
+    }
+  ],
+  "problems": []
+}

@@ -1,0 +1,239 @@
+{
+  "schema_version": "1.1",
+  "tunelens_version": "0.1.0",
+  "file": {
+    "path": "mp3_in_disguise.flac",
+    "name": "mp3_in_disguise.flac",
+    "size_bytes": 49641,
+    "extension_mismatch": true
+  },
+  "audio": {
+    "container": "mp3",
+    "codec": "mp3",
+    "codec_profile": null,
+    "lossless": false,
+    "duration_seconds": 2.0,
+    "stream_bitrate_bps": 192000,
+    "container_bitrate_bps": 198564,
+    "bitrate_mode": "CBR",
+    "sample_rate_hz": 48000,
+    "bit_depth": null,
+    "sample_format": "fltp",
+    "channels": 2,
+    "channel_layout": "stereo",
+    "encoder": "Lavf63.1.100",
+    "audio_stream_count": 1
+  },
+  "tags": {
+    "common": {
+      "title": "Test Tone",
+      "artist": "TuneLens",
+      "album": "Fixtures"
+    },
+    "raw": {
+      "TIT2": [
+        "Test Tone"
+      ],
+      "TPE1": [
+        "TuneLens"
+      ],
+      "TALB": [
+        "Fixtures"
+      ],
+      "TSSE": [
+        "Lavf63.1.100"
+      ]
+    },
+    "artwork": [],
+    "read": true
+  },
+  "signal": {
+    "settings": {
+      "full_scale_threshold_dbfs": -0.1,
+      "silence_threshold_dbfs": -60.0,
+      "rms_reference": "unweighted, full-scale square = 0 dBFS"
+    },
+    "sample_peak_dbfs": -21.325332674325075,
+    "rms_dbfs": -24.34868961071514,
+    "crest_factor_db": 3.0233569363900656,
+    "full_scale_samples": 0,
+    "longest_full_scale_run": 0,
+    "decoded_frames": 96000,
+    "analysis_sample_rate_hz": 48000,
+    "dc_offset": [
+      -1.7809599436683736e-08,
+      -1.7809599436683736e-08
+    ],
+    "channel_balance_db": 0.0,
+    "stereo_correlation": 1.0,
+    "leading_silence_s": 0.0,
+    "trailing_silence_s": 0.0,
+    "longest_inner_silence_s": 0.0,
+    "spectrum_bands": [
+      [
+        24.8,
+        -168.49657423724938
+      ],
+      [
+        31.2,
+        -167.79171363831995
+      ],
+      [
+        39.4,
+        -163.86000349885614
+      ],
+      [
+        49.6,
+        -163.7933793896693
+      ],
+      [
+        62.5,
+        -164.35602437063238
+      ],
+      [
+        78.7,
+        -161.87985906833208
+      ],
+      [
+        99.2,
+        -159.91324069293304
+      ],
+      [
+        125.0,
+        -160.74004351553475
+      ],
+      [
+        157.5,
+        -157.5256475435494
+      ],
+      [
+        198.4,
+        -155.30057350492004
+      ],
+      [
+        250.0,
+        -153.4552314195812
+      ],
+      [
+        315.0,
+        -149.75204325627035
+      ],
+      [
+        396.9,
+        -145.0817068563629
+      ],
+      [
+        500.0,
+        -116.15073136238414
+      ],
+      [
+        630.0,
+        -129.63168741336037
+      ],
+      [
+        793.7,
+        -107.23287679226344
+      ],
+      [
+        1000.0,
+        -24.34869419361258
+      ],
+      [
+        1259.9,
+        -110.27971566578773
+      ],
+      [
+        1587.4,
+        -137.0667056349053
+      ],
+      [
+        2000.0,
+        -148.96170617417064
+      ],
+      [
+        2519.8,
+        -134.8497138146418
+      ],
+      [
+        3174.8,
+        -113.9418076263185
+      ],
+      [
+        4000.0,
+        -145.02071165415043
+      ],
+      [
+        5039.7,
+        -111.30146545992888
+      ],
+      [
+        6349.6,
+        -115.40085747861539
+      ],
+      [
+        8000.0,
+        -139.1997873806853
+      ],
+      [
+        10079.4,
+        -103.23923649713927
+      ],
+      [
+        12699.2,
+        -113.92611985824574
+      ],
+      [
+        16000.0,
+        -105.21124664851928
+      ],
+      [
+        20158.7,
+        -127.84350292554544
+      ]
+    ],
+    "spectral_cutoff_hz": null
+  },
+  "loudness": {
+    "integrated_lufs": -21.3,
+    "loudness_range_lu": 0.0,
+    "true_peak_dbtp": -21.3
+  },
+  "observations": [
+    {
+      "rule": "file.extension_mismatch",
+      "observed": {
+        "name": "mp3_in_disguise.flac",
+        "detected_container": "mp3"
+      },
+      "why_it_matters": "The extension claims a different format than the file contains.",
+      "limitations": [
+        "Says nothing about the audio quality, only that the label is wrong."
+      ],
+      "severity": "warning"
+    },
+    {
+      "rule": "tags.no_artwork",
+      "observed": {
+        "artwork_count": 0
+      },
+      "why_it_matters": "Players show no cover for this file.",
+      "limitations": [
+        "Artwork may live in a folder image (cover.jpg) instead."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "signal.mono_as_stereo",
+      "observed": {
+        "stereo_correlation": 1.0,
+        "channel_balance_db": 0.0
+      },
+      "why_it_matters": "Both channels carry the same audio: a mono recording stored as stereo.",
+      "limitations": [
+        "Not a defect for mono-era recordings; it only costs storage."
+      ],
+      "severity": "info"
+    }
+  ],
+  "problems": []
+}

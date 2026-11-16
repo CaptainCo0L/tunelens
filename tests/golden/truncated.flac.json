@@ -1,0 +1,258 @@
+{
+  "schema_version": "1.1",
+  "tunelens_version": "0.1.0",
+  "file": {
+    "path": "truncated.flac",
+    "name": "truncated.flac",
+    "size_bytes": 65000,
+    "extension_mismatch": false
+  },
+  "audio": {
+    "container": "flac",
+    "codec": "flac",
+    "codec_profile": null,
+    "lossless": true,
+    "duration_seconds": 2.0,
+    "stream_bitrate_bps": null,
+    "container_bitrate_bps": 260000,
+    "bitrate_mode": null,
+    "sample_rate_hz": 48000,
+    "bit_depth": 24,
+    "sample_format": "s32",
+    "channels": 2,
+    "channel_layout": "stereo",
+    "encoder": "Lavf63.1.100",
+    "audio_stream_count": 1
+  },
+  "tags": {
+    "common": {
+      "title": "Test Tone",
+      "artist": "TuneLens",
+      "album": "Fixtures"
+    },
+    "raw": {
+      "title": [
+        "Test Tone"
+      ],
+      "encoder": [
+        "Lavf63.1.100"
+      ],
+      "album": [
+        "Fixtures"
+      ],
+      "artist": [
+        "TuneLens"
+      ]
+    },
+    "artwork": [],
+    "read": true
+  },
+  "signal": {
+    "settings": {
+      "full_scale_threshold_dbfs": -0.1,
+      "silence_threshold_dbfs": -60.0,
+      "rms_reference": "unweighted, full-scale square = 0 dBFS"
+    },
+    "sample_peak_dbfs": -6.020599913279624,
+    "rms_dbfs": -9.031289247176888,
+    "crest_factor_db": 3.010689333897264,
+    "full_scale_samples": 0,
+    "longest_full_scale_run": 0,
+    "decoded_frames": 45056,
+    "analysis_sample_rate_hz": 48000,
+    "dc_offset": [
+      0.00013173967388204554,
+      0.00013173967388204554
+    ],
+    "channel_balance_db": 0.0,
+    "stereo_correlation": 0.9999999999999618,
+    "leading_silence_s": 0.0,
+    "trailing_silence_s": 0.0,
+    "longest_inner_silence_s": 0.0,
+    "spectrum_bands": [
+      [
+        24.8,
+        -152.88913012826083
+      ],
+      [
+        31.2,
+        -152.85973806090428
+      ],
+      [
+        39.4,
+        -149.79249510312084
+      ],
+      [
+        49.6,
+        -149.69566998053415
+      ],
+      [
+        62.5,
+        -149.57438456954347
+      ],
+      [
+        78.7,
+        -146.3347064928762
+      ],
+      [
+        99.2,
+        -145.95697650862814
+      ],
+      [
+        125.0,
+        -145.50004981738542
+      ],
+      [
+        157.5,
+        -142.31681657107566
+      ],
+      [
+        198.4,
+        -140.54258639586405
+      ],
+      [
+        250.0,
+        -138.47504115493342
+      ],
+      [
+        315.0,
+        -134.558687578901
+      ],
+      [
+        396.9,
+        -130.15127608261497
+      ],
+      [
+        500.0,
+        -124.33773928712549
+      ],
+      [
+        630.0,
+        -114.5058439705827
+      ],
+      [
+        793.7,
+        -91.91725836254474
+      ],
+      [
+        1000.0,
+        -9.030899938299054
+      ],
+      [
+        1259.9,
+        -94.96710741920245
+      ],
+      [
+        1587.4,
+        -121.83079284657558
+      ],
+      [
+        2000.0,
+        -136.03982586679004
+      ],
+      [
+        2519.8,
+        -146.50411468873327
+      ],
+      [
+        3174.8,
+        -154.1544642728317
+      ],
+      [
+        4000.0,
+        -161.87910752770566
+      ],
+      [
+        5039.7,
+        -169.70951796492636
+      ],
+      [
+        6349.6,
+        -158.46501213221708
+      ],
+      [
+        8000.0,
+        -168.8953785519067
+      ],
+      [
+        10079.4,
+        -163.29234655340366
+      ],
+      [
+        12699.2,
+        -156.6686253755812
+      ],
+      [
+        16000.0,
+        -156.72365673788374
+      ],
+      [
+        20158.7,
+        -159.27989373423446
+      ]
+    ],
+    "spectral_cutoff_hz": null
+  },
+  "loudness": {
+    "integrated_lufs": -6.0,
+    "loudness_range_lu": 0.0,
+    "true_peak_dbtp": -6.0
+  },
+  "observations": [
+    {
+      "rule": "file.decoded_length_mismatch",
+      "observed": {
+        "declared_seconds": 2.0,
+        "decoded_seconds": 0.939
+      },
+      "why_it_matters": "The file decodes to a different length than its header declares: typically an interrupted download or copy, or a damaged file.",
+      "limitations": [
+        "Some VBR files without a length header declare an estimated duration."
+      ],
+      "severity": "warning"
+    },
+    {
+      "rule": "lossless.high_resolution",
+      "observed": {
+        "sample_rate_hz": 48000,
+        "bit_depth": 24
+      },
+      "why_it_matters": "High-resolution parameters are often marketed as higher quality.",
+      "limitations": [
+        "Encoding parameters do not establish the resolution of the source recording.",
+        "The file may be upsampled or padded from a lower-resolution source."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "tags.no_artwork",
+      "observed": {
+        "artwork_count": 0
+      },
+      "why_it_matters": "Players show no cover for this file.",
+      "limitations": [
+        "Artwork may live in a folder image (cover.jpg) instead."
+      ],
+      "severity": "info"
+    },
+    {
+      "rule": "signal.mono_as_stereo",
+      "observed": {
+        "stereo_correlation": 1.0,
+        "channel_balance_db": 0.0
+      },
+      "why_it_matters": "Both channels carry the same audio: a mono recording stored as stereo.",
+      "limitations": [
+        "Not a defect for mono-era recordings; it only costs storage."
+      ],
+      "severity": "info"
+    }
+  ],
+  "problems": [
+    {
+      "stage": "decode",
+      "message": "Decoder reported errors; measurements include concealed audio",
+      "detail": "[flac @ 00000138c83a4780] [error] invalid residual\n[flac @ 00000138c83a4780] [error] decode_frame() failed\n[aist#0:0/flac @ 00000138c9e2ef40] [dec:flac @ 00000138c9e2bec0] [error] Decoding error: Invalid data found when processing input"
+    }
+  ]
+}
