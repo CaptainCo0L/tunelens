@@ -1,5 +1,6 @@
 //! UI smoke tests: drive the real App headless (ratatui TestBackend) with real fixture files.
 
+#[path = "../../tunelens/tests/common/mod.rs"]
 mod common;
 
 use std::path::Path;
@@ -8,8 +9,8 @@ use std::time::Duration;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use tunelens::app::{App, FileState};
 use tunelens::toolchain::Toolchain;
+use tunelens_cli::app::{App, FileState};
 
 const SETTLE: Duration = Duration::from_secs(60);
 

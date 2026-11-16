@@ -22,11 +22,11 @@ use ratatui::widgets::{
     Block, Borders, Cell, Clear, Paragraph, Row, Table, TableState, Tabs, Wrap,
 };
 
-use crate::export::to_json_array;
-use crate::library::scan;
-use crate::report::{Report, build_report};
-use crate::toolchain::Toolchain;
 use crate::ui::{self, format as f, theme};
+use tunelens::export::to_json_array;
+use tunelens::library::scan;
+use tunelens::report::{Report, build_report};
+use tunelens::toolchain::Toolchain;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileState {

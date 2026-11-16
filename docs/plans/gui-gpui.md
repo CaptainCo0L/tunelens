@@ -174,7 +174,7 @@ GPUI's heavy, platform-specific build stays out of `cargo test -p tunelens` and 
 ## Phases (each ends green and committed, on a branch)
 
 0. **Spike (throwaway):** a GPUI window on Windows with text, a 10,000-row `uniform_list`, a `canvas` meter, `prompt_for_paths`, and a minimal text input adapted from `examples/input.rs`. Answers: does it render, how much code is the input, how fast are incremental builds.
-1. **Workspace split.** Moves only, starting from `ui-redesign`; all 82 tests stay green.
+1. **Workspace split.** Moves only, starting from `ui-redesign`; all 82 tests stay green. **Done:** the TUI, `main.rs`, `tests/app.rs` and the examples went to `tunelens-cli` (a lib `tunelens_cli` plus the `tunelens` binary, until phase 5); engine tests and the fixture recipes to `crates/tunelens/tests/`; `tests/golden/` and the generated fixtures stay at the root, reached via `CARGO_MANIFEST_DIR/../..`.
 2. **`batch`**, test-first.
 3. **`Session`**, extracted from `app.rs`, with the race and cancel tests moved to its interface.
 4. **`present`**, test-first, seeded from the redesign.

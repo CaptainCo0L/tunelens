@@ -1737,14 +1737,24 @@ name = "tunelens"
 version = "0.2.0"
 dependencies = [
  "chrono",
- "crossterm",
  "lofty",
- "ratatui",
  "rustfft",
  "serde",
  "serde_json",
  "tempfile",
  "walkdir",
+]
+
+[[package]]
+name = "tunelens-cli"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "crossterm",
+ "ratatui",
+ "serde_json",
+ "tempfile",
+ "tunelens",
 ]
 
 [[package]]

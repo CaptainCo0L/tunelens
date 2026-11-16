@@ -1,0 +1,23 @@
+[package]
+name = "tunelens-cli"
+description = "Terminal inspector for audio files and music libraries."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "tunelens_cli"
+
+[[bin]]
+name = "tunelens"
+path = "src/main.rs"
+
+[dependencies]
+chrono.workspace = true
+crossterm.workspace = true
+ratatui.workspace = true
+serde_json.workspace = true
+tunelens.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

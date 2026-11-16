@@ -323,7 +323,7 @@ fn compare(path: &str, actual: &Value, expected: &Value, out: &mut Vec<String>) 
 
 #[test]
 fn reports_match_the_python_reference_for_every_fixture() {
-    let golden_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+    let golden_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden");
     let mut differences = Vec::new();
     let mut compared = 0;
     for name in common::recipe_names() {

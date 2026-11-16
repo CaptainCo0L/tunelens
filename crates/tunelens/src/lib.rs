@@ -1,7 +1,6 @@
 //! TuneLens: inspect audio files and music libraries, and report what can be measured,
 //! what it may indicate, and what cannot be known from the file alone.
 
-pub mod app;
 pub mod assessment;
 pub mod decoding;
 pub mod export;
@@ -11,4 +10,3 @@ pub mod measurement;
 pub mod model;
 pub mod report;
 pub mod toolchain;
-pub mod ui;

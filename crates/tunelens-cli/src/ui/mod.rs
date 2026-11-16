@@ -12,10 +12,10 @@ use std::collections::BTreeMap;
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 
-use crate::assessment::Observation;
-use crate::export::RMS_REFERENCE;
-use crate::report::Report;
 use format as f;
+use tunelens::assessment::Observation;
+use tunelens::export::RMS_REFERENCE;
+use tunelens::report::Report;
 
 pub mod theme {
     use ratatui::style::Color;

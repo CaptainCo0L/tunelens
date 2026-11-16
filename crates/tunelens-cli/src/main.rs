@@ -63,7 +63,7 @@ fn main() -> ExitCode {
         Some("--json") => json(&args[1..].iter().map(PathBuf::from).collect::<Vec<_>>()),
         Some(flag) if flag.starts_with('-') => fail(&format!("unknown option {flag}")),
         _ if args.len() > 1 => fail("the UI opens one PATH at a time"),
-        path => match tunelens::app::run(path.map(PathBuf::from)) {
+        path => match tunelens_cli::app::run(path.map(PathBuf::from)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("tunelens: {e}");

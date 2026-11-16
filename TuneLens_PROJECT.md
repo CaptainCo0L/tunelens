@@ -265,13 +265,17 @@ The design aims for a few **deep modules**: small interfaces with a lot of behav
 
 ### Layout
 
+A Cargo workspace. The engine crate has no UI dependencies; each front end is its own crate (see `docs/plans/gui-gpui.md`).
+
 ```text
-src/
-├── main.rs            CLI: `tunelens [PATH]`, `tunelens --json PATH...`
-├── app.rs             ratatui App: state, keys, worker threads, drawing
-├── ui/                Report panes as rows of text; renders only
+crates/tunelens-cli/   binary `tunelens`
+├── src/main.rs        CLI: `tunelens [PATH]`, `tunelens --json PATH...`
+├── src/app.rs         ratatui App: state, keys, worker threads, drawing
+├── src/ui/            Report panes as rows of text; renders only
 │   └── format.rs        value formatting; strips control characters
-│
+├── tests/app.rs       UI smoke tests (shares the engine's fixture recipes)
+└── examples/          batch_bench, screenshot
+crates/tunelens/src/   the engine (library crate `tunelens`)
 ├── report.rs          Report + build_report()  ← the UI's one entry point
 ├── library.rs         scan()
 ├── toolchain.rs       Toolchain: locate tools, versions, run with timeout
@@ -283,10 +287,12 @@ src/
 │   └── spectrum.rs      FFT bands and cutoff (internal)
 ├── assessment.rs      assess(): evidence → Vec<Observation>; rules table
 └── export.rs          strict JSON
-tests/
+crates/tunelens/tests/
 ├── common/mod.rs      fixture recipes (FFmpeg lavfi), built on first use
+└── measure.rs · inspect.rs · assess.rs · report.rs · toolchain.rs
+tests/
 ├── golden/            the Python v0.2 reports: the reference
-└── measure.rs · inspect.rs · assess.rs · report.rs · app.rs · toolchain.rs
+└── fixtures/generated/  built fixtures (gitignored), shared by every crate's tests
 ```
 
 ### Module interfaces
@@ -378,7 +384,7 @@ Changing a field's meaning or removing it bumps the `schema_version` major. Addi
 
 ## 9. Testing
 
-- **Fixtures are generated, never committed music.** `tests/common/mod.rs` builds them on first use into `tests/fixtures/generated/` (git-ignored), using FFmpeg's `lavfi` sources. Each file is built only if missing, the set is rebuilt when the recipes change, and a format whose encoder the local FFmpeg lacks is skipped. Edge cases:
+- **Fixtures are generated, never committed music.** `crates/tunelens/tests/common/mod.rs` builds them on first use into `tests/fixtures/generated/` (git-ignored), using FFmpeg's `lavfi` sources. Each file is built only if missing, the set is rebuilt when the recipes change, and a format whose encoder the local FFmpeg lacks is skipped. Edge cases:
   - a FLAC with damaged frames (probes fine, decodes with concealment);
   - a non-audio file with an `.mp3` extension;
   - an MP3 renamed to `.flac` (extension mismatch);
@@ -485,7 +491,7 @@ cargo build --release
 ./target/release/tunelens [PATH]          # the TUI
 ./target/release/tunelens --json PATH...  # reports as JSON, no UI
 # or, while developing:
-cargo run --release -- [PATH]
+cargo run --release -p tunelens-cli -- [PATH]
 ```
 
 `--json` prints one object when given a single file, and an array otherwise (even for a folder holding one file), so the output's shape depends only on the arguments. A missing path, or paths with no supported audio, is an error (exit code 2), not an empty result.
@@ -493,10 +499,11 @@ cargo run --release -- [PATH]
 ### Checks
 
 ```bash
-cargo test                      # builds the fixtures on first run
-cargo clippy --all-targets
-cargo fmt --check
-cargo run --release --example batch_bench -- DIR   # library throughput
+cargo test --workspace          # builds the fixtures on first run
+cargo test -p tunelens          # the engine alone
+cargo clippy --workspace --all-targets
+cargo fmt --all --check
+cargo run --release -p tunelens-cli --example batch_bench -- DIR   # library throughput
 ```
 
 ## 14. Acceptance Criteria

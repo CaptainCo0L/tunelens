@@ -5,10 +5,10 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use tunelens::app::App;
 use tunelens::library::scan;
 use tunelens::report::build_report;
 use tunelens::toolchain::Toolchain;
+use tunelens_cli::app::App;
 
 fn main() {
     let dir = PathBuf::from(std::env::args().nth(1).expect("DIR"));

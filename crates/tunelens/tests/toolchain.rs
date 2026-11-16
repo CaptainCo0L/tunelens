@@ -2,7 +2,8 @@
 
 #[test]
 fn reported_lofty_version_matches_cargo_lock() {
-    let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.lock")).unwrap();
+    let lock =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock")).unwrap();
     // Compare whole lines: Git may check Cargo.lock out with CRLF endings on Windows.
     let locked = lock
         .split("[[package]]")

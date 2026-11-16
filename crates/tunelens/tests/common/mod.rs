@@ -380,7 +380,7 @@ pub fn fixtures() -> Option<&'static Path> {
         if !have_ffmpeg() {
             return None;
         }
-        let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/generated");
+        let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/generated");
         build_missing(&d);
         Some(d)
     })

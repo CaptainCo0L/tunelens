@@ -11,8 +11,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::style::{Color, Modifier};
-use tunelens::app::App;
 use tunelens::toolchain::Toolchain;
+use tunelens_cli::app::App;
 
 /// Windows Terminal's default "Campbell" scheme.
 fn css(color: Color, default: &str) -> String {
