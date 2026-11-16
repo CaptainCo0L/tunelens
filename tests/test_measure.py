@@ -45,7 +45,7 @@ def stream_of(*chunks, rate=48_000):
 
 
 def test_full_scale_run_is_counted_across_chunk_boundaries():
-    result = measure(stream_of([0.0, 1.0, 1.0], [-1.0, 0.0, 0.5]))
+    result = measure(stream_of([0.0, 1.0, 1.0], [1.0, 0.0, 0.5]))
     assert result.full_scale_samples == 3
     assert result.longest_full_scale_run == 3
 
@@ -67,3 +67,58 @@ def test_reports_decoded_frames_and_analysis_rate_for_a_stereo_stream():
     result = measure(sine(0.5, rate=44_100, seconds=2.0, channels=2))
     assert result.decoded_frames == 88_200
     assert result.analysis_sample_rate_hz == 44_100
+
+
+def stereo(left, right, *, rate=48_000, freq=1_000, seconds=1.0, chunk=4_096):
+    """Each side is a function of the phase angle (radians) over whole cycles."""
+    t = np.arange(int(rate * seconds)) / rate
+    angle = 2 * np.pi * freq * t
+    frames = np.stack([left(angle), right(angle)], axis=1).astype(np.float32)
+    return SampleStream(
+        sample_rate=rate,
+        channels=2,
+        chunks=(frames[i : i + chunk] for i in range(0, len(frames), chunk)),
+    )
+
+
+def test_dc_offset_is_the_per_channel_mean():
+    result = measure(stereo(lambda a: 0.5 * np.sin(a) + 0.1, lambda a: 0.5 * np.sin(a) - 0.05))
+    assert result.dc_offset == pytest.approx([0.1, -0.05], abs=1e-4)
+
+
+def test_channel_balance_is_left_rms_minus_right_rms_in_db():
+    result = measure(stereo(lambda a: 0.5 * np.sin(a), lambda a: 0.25 * np.sin(a)))
+    assert result.channel_balance_db == pytest.approx(6.02, abs=0.01)
+
+
+@pytest.mark.parametrize(
+    ("right", "correlation"),
+    [
+        (lambda a: 0.5 * np.sin(a), 1.0),  # identical: mono in stereo
+        (lambda a: -0.5 * np.sin(a), -1.0),  # polarity inverted
+        (lambda a: 0.5 * np.cos(a), 0.0),  # 90 degrees apart
+    ],
+)
+def test_stereo_correlation(right, correlation):
+    result = measure(stereo(lambda a: 0.5 * np.sin(a), right))
+    assert result.stereo_correlation == pytest.approx(correlation, abs=1e-3)
+
+
+def test_mono_has_no_balance_or_correlation():
+    result = measure(sine(0.5))
+    assert result.channel_balance_db is None
+    assert result.stereo_correlation is None
+    assert result.dc_offset == pytest.approx([0.0], abs=1e-4)
+
+
+def test_one_silent_channel_has_no_correlation_and_infinite_balance():
+    result = measure(stereo(lambda a: 0.5 * np.sin(a), lambda a: 0 * a))
+    assert result.stereo_correlation is None
+    assert result.channel_balance_db == float("inf")
+
+
+def test_a_full_scale_run_stays_on_one_rail():
+    # +1 +1 -1 -1 is a full-scale waveform crossing zero, not a sample pinned at a rail.
+    result = measure(stream_of([1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0]))
+    assert result.full_scale_samples == 7
+    assert result.longest_full_scale_run == 2

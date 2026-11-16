@@ -53,12 +53,12 @@ def hz(rate: int | None) -> Text:
     return Text(f"{rate / 1000:g} kHz")
 
 
-def db(value: float | None, unit: str = "dBFS") -> Text:
+def db(value: float | None, unit: str = "dBFS", decimals: int = 2) -> Text:
     if value is None:
         return DASH
     if math.isinf(value):
         return Text(f"−∞ {unit}")
-    return Text(f"{value:.2f} {unit}")
+    return Text(f"{value:.{decimals}f} {unit}")
 
 
 def yes_no(value: bool | None) -> Text:

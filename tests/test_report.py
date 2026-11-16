@@ -31,7 +31,7 @@ def test_flac_report_measures_the_decoded_half_scale_sine(fixtures, toolchain):
 
 def test_report_carries_schema_app_and_tool_versions(fixtures, toolchain):
     data = exported(build_report(fixtures / "tone.flac", toolchain))
-    assert data["schema_version"] == "1.0"
+    assert data["schema_version"] == "1.1"
     assert data["tunelens_version"] == "0.1.0"
     assert data["generated_at"].endswith("Z")
     assert data["tools"]["ffmpeg"] and data["tools"]["ffprobe"] and data["tools"]["mutagen"]
@@ -85,3 +85,39 @@ def test_damaged_frames_keep_measurements_but_record_the_decoder_errors(fixtures
     [problem] = [p for p in data["problems"] if p["stage"] == "decode"]
     assert problem["message"] == "Decoder reported errors; measurements include concealed audio"
     assert "Invalid data" in problem["detail"]
+
+
+def test_truncated_file_is_flagged_by_its_decoded_length(fixtures, toolchain):
+    data = exported(build_report(fixtures / "truncated.flac", toolchain))
+    [obs] = [o for o in data["observations"] if o["rule"] == "file.decoded_length_mismatch"]
+    assert obs["severity"] == "warning"
+    assert obs["observed"]["declared_seconds"] == 2.0
+    assert obs["observed"]["decoded_seconds"] == pytest.approx(0.94, abs=0.1)
+
+
+def test_half_scale_stereo_sine_measures_minus_6_lufs_and_minus_6_dbtp(fixtures, toolchain):
+    # BS.1770: a stereo 1 kHz sine's integrated loudness equals its peak level in dBFS.
+    loudness = exported(build_report(fixtures / "tone.flac", toolchain))["loudness"]
+    assert loudness["integrated_lufs"] == pytest.approx(-6.0, abs=0.1)
+    assert loudness["true_peak_dbtp"] == pytest.approx(-6.0, abs=0.1)
+    assert loudness["loudness_range_lu"] == pytest.approx(0.0, abs=0.1)
+
+
+def test_true_peak_finds_the_inter_sample_peak_the_samples_miss(fixtures, toolchain):
+    data = exported(build_report(fixtures / "isp.wav", toolchain))
+    assert data["signal"]["sample_peak_dbfs"] == pytest.approx(0.0, abs=0.01)
+    # ebur128 prints its summary to 0.1 dB.
+    assert data["loudness"]["true_peak_dbtp"] == pytest.approx(3.01, abs=0.15)
+
+
+def test_silence_has_no_measurable_loudness(fixtures, toolchain):
+    data = exported(build_report(fixtures / "silence.wav", toolchain))
+    assert data["loudness"]["integrated_lufs"] is None  # below the -70 LUFS absolute gate
+    assert data["loudness"]["true_peak_dbtp"] == "-inf"
+    assert data["problems"] == []  # FFmpeg's channel-layout warning is not a problem
+
+
+def test_inter_sample_overs_are_reported_as_a_warning(fixtures, toolchain):
+    data = exported(build_report(fixtures / "isp.wav", toolchain))
+    [obs] = [o for o in data["observations"] if o["rule"] == "signal.true_peak_over"]
+    assert obs["severity"] == "warning"

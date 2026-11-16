@@ -15,6 +15,7 @@ from tunelens.decoding import DecodeError, decode, decode_timeout
 from tunelens.inspection import inspect
 from tunelens.measurement import (
     DEFAULT_SETTINGS,
+    Loudness,
     MeasurementSettings,
     SignalMeasurements,
     measure,
@@ -22,7 +23,7 @@ from tunelens.measurement import (
 from tunelens.model import AudioProperties, FileInfo, Observation, Problem, Tags
 from tunelens.toolchain import Toolchain
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"  # 1.1: added "loudness"
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ class Report:
     audio: AudioProperties
     tags: Tags
     signal: SignalMeasurements | None
+    loudness: Loudness | None
     signal_settings: MeasurementSettings
     observations: list[Observation]
     problems: list[Problem]
@@ -49,7 +51,7 @@ def build_report(
     path = Path(path)
     inspection = inspect(path, toolchain)
     problems = list(inspection.problems)
-    signal = _measure(path, toolchain, inspection.audio, settings, cancel, problems)
+    signal, loudness = _measure(path, toolchain, inspection.audio, settings, cancel, problems)
     return Report(
         schema_version=SCHEMA_VERSION,
         tunelens_version=__version__,
@@ -59,8 +61,9 @@ def build_report(
         audio=inspection.audio,
         tags=inspection.tags,
         signal=signal,
+        loudness=loudness,
         signal_settings=settings,
-        observations=assess(inspection, signal),
+        observations=assess(inspection, signal, loudness),
         problems=problems,
     )
 
@@ -68,10 +71,10 @@ def build_report(
 def _measure(path, toolchain, audio: AudioProperties, settings, cancel, problems):
     if not toolchain.ffmpeg:
         problems.append(Problem("toolchain", "ffmpeg not found on PATH; signal not measured"))
-        return None
+        return None, None
     if not (audio.channels and audio.sample_rate_hz):
         problems.append(Problem("decode", "No decodable audio stream"))
-        return None
+        return None, None
     try:
         decoded = decode(
             path,
@@ -84,8 +87,8 @@ def _measure(path, toolchain, audio: AudioProperties, settings, cancel, problems
         signal = measure(decoded.stream, settings)
     except DecodeError as e:
         problems.append(Problem("decode", e.message, e.detail))
-        return None
+        return None, None
     if decoded.messages:
         message = "Decoder reported errors; measurements include concealed audio"
         problems.append(Problem("decode", message, "\n".join(decoded.messages)))
-    return signal
+    return signal, decoded.loudness

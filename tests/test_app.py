@@ -4,6 +4,7 @@ import json
 import subprocess
 
 import pytest
+from conftest import RECIPES
 from textual.widgets import DataTable
 
 from tunelens.app import TuneLensApp
@@ -33,7 +34,8 @@ async def test_analyzing_a_library_marks_every_file_and_flags_the_broken_ones(fi
         await pilot.pause()
         await app.workers.wait_for_complete()
         await pilot.pause()
-        assert len(app.files) == 17
+        built = [n for n in RECIPES if (fixtures / n).exists()]  # every recipe is audio
+        assert len(app.files) == len(built)
         assert set(app.reports) == set(app.files)
         assert app.state[fixtures / "garbage.mp3"] == "problem"
         assert app.state[fixtures / "tone.flac"] == "analyzed"
@@ -50,6 +52,8 @@ async def test_selecting_a_file_shows_its_report(fixtures):
         assert "flac" in overview and "48 kHz" in overview and "24-bit" in overview
         signal = cell_texts(app.query_one("#signal", DataTable))
         assert "-6.02 dBFS" in signal
+        assert "-6.0 LUFS" in signal and "-6.0 dBTP" in signal
+        assert "1.000" in signal  # stereo correlation of identical channels
 
 
 async def test_tag_text_that_looks_like_markup_is_shown_literally(fixtures, tmp_path):

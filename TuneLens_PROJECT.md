@@ -8,7 +8,7 @@
 - **Primary language:** Python 3.12+
 - **Target platforms:** Linux, Windows, macOS
 - **Interface:** Keyboard-driven terminal application
-- **Status:** v0.1 in progress. Core engine and TUI built test-first (84 tests).
+- **Status:** v0.1 done; v0.2 in progress (loudness, true peak, channel measurements). 112 tests, built test-first.
 
 Companion documents:
 
@@ -135,8 +135,12 @@ Signal analysis works on decoded audio, streamed in chunks, and never modifies t
 | RMS level (dBFS) | `20·log10(sqrt(mean(x²)))`, **unweighted, not sine-referenced**. A full-scale sine therefore reads −3.01 dBFS. State this in the UI and the report, because AES17 meters add +3.01 dB |
 | Crest factor (dB) | Sample peak − RMS level |
 | Full-scale samples | Count and percentage of samples with `|x| ≥` the full-scale threshold (default −0.1 dBFS, recorded in the report) |
-| Longest full-scale run | Longest run of consecutive full-scale samples on one channel |
-| Decoded sample count | Frames actually decoded, compared with the frames expected from the duration |
+| Longest full-scale run | Longest run of consecutive full-scale samples on one channel **at the same rail** (+1 → −1 starts a new run) |
+| Decoded sample count | Frames actually decoded, compared with the frames expected from the duration (rule `file.decoded_length_mismatch`) |
+| DC offset | Per-channel mean, linear (full scale = 1) |
+| Channel balance | Stereo only: left RMS − right RMS, dB |
+| Stereo correlation | Stereo only: Pearson correlation of left and right, −1…1; none if a side is flat |
+| Integrated loudness, loudness range, true peak | FFmpeg `ebur128` (EBU R128 / BS.1770, 4× oversampled true peak), run in the same decode pass. Reported to 0.1 dB, FFmpeg's summary precision. Integrated loudness is null below the −70 LUFS absolute gate |
 | Analysis sample rate | Rate of the decoded audio (no resampling for level measurements) |
 
 **Planned (v0.2+):** FFT spectrum, spectrogram, frequency-band energy, high-frequency cutoff estimate, channel correlation and balance, DC offset, silence detection, and **true peak and integrated loudness (EBU R128 / ITU-R BS.1770)**. Use FFmpeg's `ebur128=peak=true` filter rather than a home-grown implementation.
@@ -164,7 +168,12 @@ Initial rules:
 | `file.extension_mismatch` | Extension disagrees with detected container | warning |
 | `tags.missing_common` | Title, artist or album missing | info |
 | `tags.no_artwork` | No embedded artwork | info |
-| `signal.full_scale_runs` | Longest full-scale run ≥ N samples (default 4) | warning |
+| `signal.full_scale_runs` | Longest same-rail full-scale run ≥ N samples (default 4) | warning |
+| `file.decoded_length_mismatch` | Decoded length differs from declared duration by > max(0.25 s, 1%) (truncated file) | warning |
+| `signal.true_peak_over` | True peak > 0 dBTP (inter-sample overs) | warning |
+| `signal.dc_offset` | Any channel's DC offset beyond ±0.01 (−40 dBFS) | info |
+| `signal.negative_correlation` | Stereo correlation < 0 | info |
+| `signal.mono_as_stereo` | Correlation ≥ 0.999 and balance within 0.1 dB | info |
 | `signal.spectral_cutoff` (v0.2) | Energy drops sharply below Nyquist | info, never higher |
 
 A spectral cutoff can come from mastering, recording equipment, source material or processing. Never call a file "fake lossless" on spectral evidence. A lossy-to-lossless transcode cannot always be proven from the final file.
@@ -286,7 +295,7 @@ Reports use a stable, versioned structure. Absent information is `null`, and the
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "tunelens_version": "0.1.0",
   "generated_at": "2026-11-16T14:03:22Z",
   "tools": { "ffprobe": "7.1", "ffmpeg": "7.1", "mutagen": "1.47.0" },
@@ -393,15 +402,17 @@ Changing a field's meaning or removing it bumps the `schema_version` major. Addi
 - [x] Problems surfaced for every failure path in the fixture set.
 - [x] Fixtures for M4A (AAC, ALAC), raw AAC, Ogg Vorbis, Opus, WavPack, AIFF, tagged WAV.
 - [ ] APE fixture: FFmpeg can decode Monkey's Audio but has no encoder; needs a real `.ape` file or the `mac` tool.
-- [ ] Reconcile FFprobe vs Mutagen duration disagreements (ADR 0002).
+- [x] Truncation check: decoded vs declared length (replaces FFprobe-vs-Mutagen duration reconciliation, for which no reproducible disagreement could be generated).
 - [ ] Mid-file cancellation test (currently only pre-cancelled is tested).
 
 ### v0.2 — Advanced signal analysis
 
 - [ ] FFT spectrum and spectrogram views.
 - [ ] Spectral cutoff estimate (`info` only).
-- [ ] DC offset, silence detection, channel correlation/balance.
-- [ ] True peak and integrated loudness via `ebur128`.
+- [x] DC offset, channel correlation/balance (+ rules).
+- [ ] Silence detection.
+- [x] True peak and integrated loudness via `ebur128`, in the same decode pass (+ `signal.true_peak_over`).
+- [ ] Setting to skip true peak: its 4× oversampling makes decoding ~4.5× slower (0.94 s vs 0.21 s for a 5-min FLAC).
 
 ### v0.3 — Library auditing
 

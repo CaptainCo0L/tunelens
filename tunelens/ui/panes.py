@@ -88,7 +88,30 @@ def signal_rows(r: Report) -> list[tuple[str, Text]]:
         ("Decoded frames", Text(f"{s.decoded_frames:,}")),
         ("Analysis sample rate", f.hz(s.analysis_sample_rate_hz)),
         ("RMS reference", Text(RMS_REFERENCE, style="dim")),
-        ("Peak type", Text("sample peak (not true peak)", style="dim")),
+        ("DC offset", Text(" / ".join(f"{v:+.5f}" for v in s.dc_offset) or "—")),
+        ("Channel balance (L−R)", f.db(s.channel_balance_db, "dB")),
+        (
+            "Stereo correlation",
+            f.plain(None if s.stereo_correlation is None else f"{s.stereo_correlation:.3f}"),
+        ),
+        *loudness_rows(r),
+    ]
+
+
+def loudness_rows(r: Report) -> list[tuple[str, Text]]:
+    loud = r.loudness
+    if loud is None:
+        return [("Loudness", Text("not measured", style="dim"))]
+    integrated = (
+        Text("below the −70 LUFS gate", style="dim")
+        if loud.integrated_lufs is None
+        else f.db(loud.integrated_lufs, "LUFS", 1)
+    )
+    return [
+        ("Integrated loudness", integrated),
+        ("Loudness range", f.db(loud.loudness_range_lu, "LU", 1)),
+        ("True peak", f.db(loud.true_peak_dbtp, "dBTP", 1)),
+        ("Loudness standard", Text("EBU R128 / ITU-R BS.1770 (FFmpeg ebur128)", style="dim")),
     ]
 
 

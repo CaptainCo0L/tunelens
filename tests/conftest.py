@@ -83,12 +83,29 @@ RECIPES: dict[str, tuple[str | None, Callable[[Path, Path], None]]] = {
         "pcm_s16le",
         _lavfi("aevalsrc=1.5*sin(2*PI*1000*t):s=48000:d=1", "-c:a", "pcm_s16le"),
     ),
+    # Inter-sample peak: a sine at fs/4 with a 45-degree phase puts every sample at 0.707 of
+    # the wave's peak. Sample peak 0 dBFS (float WAV keeps it exact), true peak +3.01 dBTP.
+    # The fades matter: a tone that starts at full scale overshoots further (+3.6 dBTP).
+    "isp.wav": (
+        "pcm_f32le",
+        _lavfi(
+            "aevalsrc=sqrt(2)*sin(2*PI*12000*t+PI/4):s=48000:d=1,"
+            "afade=t=in:d=0.1,afade=t=out:st=0.9:d=0.1",
+            "-c:a",
+            "pcm_f32le",
+        ),
+    ),
     "silence.wav": (
         "pcm_s16le",
         _lavfi("anullsrc=r=44100:cl=stereo", "-t", "1", "-c:a", "pcm_s16le"),
     ),
     **{name: (f.encoder, _lavfi(HALF_SINE, *TAGS, *f.args)) for name, f in FORMATS.items()},
     "damaged.flac": (None, _damaged),
+    # An interrupted download: the header still declares 2 s, but only ~1 s decodes.
+    "truncated.flac": (
+        None,
+        lambda d, out: out.write_bytes((d / "tone.flac").read_bytes()[:65_000]),
+    ),
     "garbage.mp3": (None, lambda _d, out: out.write_bytes(b"not an mp3 file\x00\xff" * 64)),
 }
 

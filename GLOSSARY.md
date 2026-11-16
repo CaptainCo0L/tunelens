@@ -62,7 +62,15 @@ A decoded sample whose magnitude reaches the full-scale threshold (by default �
 _Avoid_: clipped sample
 
 **Full-scale run**:
-Consecutive full-scale samples on one channel. Long runs are stronger evidence of clipping than isolated full-scale samples.
+Consecutive full-scale samples on one channel at the same rail (all positive or all negative). Long runs are stronger evidence of clipping than isolated full-scale samples. A waveform swinging from +1 to −1 is not a run.
+
+**Integrated loudness**:
+The loudness of a whole file under EBU R128 / ITU-R BS.1770, in LUFS. Unmeasurable when nothing passes the −70 LUFS absolute gate.
+_Avoid_: volume, level (those are sample-domain)
+
+**Stereo correlation**:
+How alike the left and right channels are over the whole file, from −1 (inverted) through 0 (unrelated) to 1 (identical).
+_Avoid_: phase (a related but different property)
 
 ## Judging the evidence
 

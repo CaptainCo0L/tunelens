@@ -3,7 +3,7 @@
 import pytest
 
 from tunelens.assessment import assess
-from tunelens.measurement import SignalMeasurements
+from tunelens.measurement import Loudness, SignalMeasurements
 from tunelens.model import Artwork, AudioProperties, FileInfo, Inspection, Tags
 
 FULL_TAGS = Tags(
@@ -109,3 +109,63 @@ def test_unknown_artwork_is_not_reported_as_missing():
 def test_unread_tags_are_not_reported_as_missing():
     unread = Tags(common={}, artwork=[Artwork("x", None, 1, 1)], read=False)
     assert "tags.missing_common" not in rules(evidence(tags=unread))
+
+
+def decoded_seconds(seconds, rate=48_000):
+    return SignalMeasurements(-6.0, -9.0, 3.0, 0, 0, round(seconds * rate), rate)
+
+
+@pytest.mark.parametrize(
+    ("decoded", "fires"),
+    [(0.94, True), (1.70, True), (1.80, False), (2.0, False), (2.20, False), (2.30, True)],
+)
+def test_decoded_length_far_from_declared_duration_is_observed(decoded, fires):
+    found = rules(evidence(duration_seconds=2.0), decoded_seconds(decoded))
+    assert ("file.decoded_length_mismatch" in found) is fires
+
+
+@pytest.mark.parametrize(
+    ("true_peak", "fires"), [(0.1, True), (3.0, True), (0.0, False), (-1.0, False)]
+)
+def test_true_peak_above_full_scale_is_observed(true_peak, fires):
+    loudness = Loudness(integrated_lufs=-9.0, loudness_range_lu=4.0, true_peak_dbtp=true_peak)
+    found = {o.rule for o in assess(evidence(), None, loudness)}
+    assert ("signal.true_peak_over" in found) is fires
+
+
+def stereo_signal(dc=(0.0, 0.0), balance=0.0, correlation=0.3):
+    return SignalMeasurements(-6.0, -9.0, 3.0, 0, 0, 96_000, 48_000, list(dc), balance, correlation)
+
+
+@pytest.mark.parametrize(
+    ("rule", "fires", "near_miss"),
+    [
+        ("signal.dc_offset", stereo_signal(dc=(0.02, 0.0)), stereo_signal(dc=(0.009, -0.009))),
+        (
+            "signal.negative_correlation",
+            stereo_signal(correlation=-0.2),
+            stereo_signal(correlation=0.0),
+        ),
+        (
+            "signal.mono_as_stereo",
+            stereo_signal(correlation=0.9995),
+            stereo_signal(correlation=0.99),
+        ),
+        (
+            "signal.mono_as_stereo",
+            stereo_signal(correlation=1.0),
+            stereo_signal(correlation=1.0, balance=3.0),
+        ),
+    ],
+)
+def test_channel_rules_fire_on_their_trigger_and_not_the_near_miss(rule, fires, near_miss):
+    assert rule in rules(evidence(), fires)
+    assert rule not in rules(evidence(), near_miss)
+
+
+def test_channel_rules_are_info_only():
+    found = assess(evidence(), stereo_signal(dc=(0.5, 0.0), correlation=-0.9))
+    assert {o.rule: o.severity for o in found if o.rule.startswith("signal.")} == {
+        "signal.dc_offset": "info",
+        "signal.negative_correlation": "info",
+    }
