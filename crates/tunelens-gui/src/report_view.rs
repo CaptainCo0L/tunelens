@@ -1,0 +1,168 @@
+//! The report pane's contents, drawn from `present`'s view data. Stateless: a report and a
+//! theme in, elements out. Debug selectors name what each element shows, for the smoke tests.
+
+use gpui::{AnyElement, Div, FontWeight, IntoElement, div, prelude::*, px, relative};
+use tunelens::present::{self, Scale, Tone};
+use tunelens::report::Report;
+
+use crate::meters;
+use crate::theme::Theme;
+
+const LABEL: f32 = 112.;
+const VALUE: f32 = 112.;
+
+/// A section heading: a word, then a hairline to the edge.
+fn heading(title: &str, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .mt_6()
+        .mb_3()
+        .child(div().font_weight(FontWeight::BOLD).child(title.to_owned()))
+        .child(div().flex_1().h(px(1.)).bg(theme.rule))
+}
+
+fn headline(report: &Report, theme: &Theme) -> Div {
+    let headline = present::headline(report);
+    let name = headline.name.clone();
+    let mut block = div().child(
+        div()
+            .debug_selector(move || format!("headline {name}"))
+            .text_size(px(20.))
+            .font_weight(FontWeight::BOLD)
+            .child(headline.name.clone()),
+    );
+    block = match headline.warning {
+        Some(warning) => block.child(
+            div()
+                .debug_selector(|| "headline warning".into())
+                .text_color(theme.over)
+                .child(warning),
+        ),
+        None => block.child(div().flex().flex_wrap().gap_x_5().mt_1().children(
+            headline.facts.into_iter().map(|fact| {
+                let selector = format!("fact {fact}");
+                div().debug_selector(move || selector).child(fact)
+            }),
+        )),
+    };
+    block
+}
+
+/// The dBFS scale's tick labels, each centred where its level falls on the bar.
+fn ruler(scale: Scale, theme: &Theme) -> Div {
+    let ticks = scale.ticks.iter().map(|&tick| {
+        div()
+            .absolute()
+            .left(relative(scale.position(tick) as f32))
+            .child(
+                div()
+                    .relative()
+                    .left(px(-12.))
+                    .w(px(24.))
+                    .flex()
+                    .justify_center()
+                    .child(Scale::tick_label(tick)),
+            )
+    });
+    div()
+        .flex()
+        .text_size(px(11.))
+        .text_color(theme.mute)
+        .child(div().w(px(LABEL)))
+        .child(div().relative().flex_1().h(px(16.)).children(ticks))
+        .child(div().w(px(VALUE)))
+}
+
+fn meter_bridge(report: &Report, theme: &Theme) -> Div {
+    let Some(bridge) = present::meter_bridge(report) else {
+        return div()
+            .debug_selector(|| "not measured".into())
+            .text_color(theme.mute)
+            .child(present::NOT_MEASURED);
+    };
+    let rows = bridge.meters.into_iter().map(|m| {
+        let selector = format!("meter {} {:?}", m.name, m.tone);
+        div()
+            .flex()
+            .items_center()
+            .h(px(26.))
+            .child(div().w(px(LABEL)).text_color(theme.mute).child(m.name))
+            .child(
+                div()
+                    .flex_1()
+                    .child(meters::meter(bridge.scale, m.db, *theme)),
+            )
+            .child(
+                div()
+                    .debug_selector(move || selector)
+                    .w(px(VALUE))
+                    .flex()
+                    .justify_end()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme.tone(m.tone))
+                    .child(m.text),
+            )
+    });
+    let notes = bridge.notes.into_iter().map(|n| {
+        let selector = format!("note {} {:?}", n.label, n.tone);
+        div()
+            .debug_selector(move || selector)
+            .flex()
+            .gap_1()
+            .child(div().text_color(theme.mute).child(n.label))
+            .child(
+                div()
+                    .text_color(theme.tone(n.tone))
+                    .when(n.tone != Tone::Normal, |d| d.font_weight(FontWeight::BOLD))
+                    .child(n.value),
+            )
+    });
+    div()
+        .flex()
+        .flex_col()
+        .child(ruler(bridge.scale, theme))
+        .children(rows)
+        .child(div().flex().flex_wrap().gap_x_6().mt_2().children(notes))
+}
+
+fn observation_summary(report: &Report, theme: &Theme) -> Div {
+    let views = present::observations(report);
+    if views.is_empty() {
+        return div()
+            .text_color(theme.mute)
+            .child(present::NOTHING_TO_REPORT);
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .children(views.into_iter().map(|v| {
+            div()
+                .flex()
+                .gap_3()
+                .child(
+                    div()
+                        .w(px(72.))
+                        .flex_none()
+                        .text_color(theme.tone(v.tone))
+                        .when(v.strong, |d| d.font_weight(FontWeight::BOLD))
+                        .child(v.tag),
+                )
+                .child(v.title)
+        }))
+}
+
+/// What the file is, its levels, and what's notable.
+pub fn overview(report: &Report, theme: &Theme) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .child(headline(report, theme))
+        .child(heading("Levels", theme))
+        .child(meter_bridge(report, theme))
+        .child(heading("Observations", theme))
+        .child(observation_summary(report, theme))
+        .into_any_element()
+}

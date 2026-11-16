@@ -1,0 +1,18 @@
+[package]
+name = "tunelens-gui"
+description = "The TuneLens desktop app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tunelens-gui"
+path = "src/main.rs"
+
+[dependencies]
+gpui.workspace = true
+tunelens.workspace = true
+unicode-segmentation.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

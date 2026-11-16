@@ -1,0 +1,463 @@
+//! The window's root view: the library on the left, the selected file's report on the
+//! right. It owns the `Session` and the view state (selection, filter, tab); the analysis
+//! itself runs in the session's threads, and a timer applies its results while it's busy.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use gpui::{
+    App, Context, Entity, FocusHandle, Focusable, FontWeight, ScrollStrategy, SharedString,
+    UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
+};
+use tunelens::present::{self, Verdict, format as f};
+use tunelens::session::{FileState, Session, Status};
+use tunelens::toolchain::Toolchain;
+
+use crate::report_view;
+use crate::text_input::TextInput;
+use crate::theme::Theme;
+
+/// How often the window applies background results while the session is busy.
+const POLL: Duration = Duration::from_millis(30);
+
+pub struct Workspace {
+    session: Session,
+    /// Index into `session.files()`: the selection survives filtering.
+    selected: usize,
+    filter: Entity<TextInput>,
+    list: UniformListScrollHandle,
+    polling: bool,
+    notice: Option<SharedString>,
+    focus: FocusHandle,
+}
+
+impl Workspace {
+    pub fn new(toolchain: Toolchain, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let filter = cx.new(|cx| TextInput::new("Filter by name", cx));
+        cx.observe(&filter, |this: &mut Self, _, cx| {
+            // Keep the selection if it still shows; otherwise move to the first match.
+            let visible = this.visible(cx);
+            if !visible.contains(&this.selected) {
+                this.selected = visible.first().copied().unwrap_or(0);
+            }
+            cx.notify();
+        })
+        .detach();
+        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+            .detach();
+        let missing: Vec<&str> = [
+            ("FFprobe", &toolchain.ffprobe),
+            ("FFmpeg", &toolchain.ffmpeg),
+        ]
+        .into_iter()
+        .filter(|(_, path)| path.is_none())
+        .map(|(name, _)| name)
+        .collect();
+        let notice = (!missing.is_empty()).then(|| {
+            format!(
+                "{} not found: TuneLens can show tags, but can't measure audio.",
+                missing.join(" and ")
+            )
+            .into()
+        });
+        Self {
+            session: Session::new(toolchain),
+            selected: 0,
+            filter,
+            list: UniformListScrollHandle::new(),
+            polling: false,
+            notice,
+            focus: cx.focus_handle(),
+        }
+    }
+
+    /// Open a library folder or a single file, dropping the previous one.
+    pub fn open(&mut self, path: &Path, _window: &mut Window, cx: &mut Context<Self>) {
+        self.session.open(path);
+        self.selected = 0;
+        self.poll_while_busy(cx);
+        cx.notify();
+    }
+
+    /// Apply background results until nothing runs, or `timeout` passes. For callers
+    /// without the window's timer: tests.
+    pub fn settle(&mut self, timeout: Duration, cx: &mut Context<Self>) {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let busy = self.tick();
+            if !busy || Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        cx.notify();
+    }
+
+    /// Apply results and analyze the selected file if it's pending. True while busy.
+    fn tick(&mut self) -> bool {
+        self.session.poll();
+        if let Some(path) = self.selected_path() {
+            self.session.focus(&path);
+        }
+        self.session.busy()
+    }
+
+    fn poll_while_busy(&mut self, cx: &mut Context<Self>) {
+        if self.polling {
+            return;
+        }
+        self.polling = true;
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(POLL).await;
+                let busy = this.update(cx, |this, cx| {
+                    let busy = this.tick();
+                    cx.notify();
+                    if !busy {
+                        this.polling = false;
+                    }
+                    busy
+                });
+                if !matches!(busy, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    // ---------- selection ----------
+
+    /// Indices into `session.files()` that pass the filter.
+    fn visible(&self, cx: &App) -> Vec<usize> {
+        let needle = self.filter.read(cx).content.to_lowercase();
+        let files = self.session.files();
+        (0..files.len())
+            .filter(|&i| {
+                needle.is_empty()
+                    || files[i]
+                        .path
+                        .file_name()
+                        .is_some_and(|n| n.to_string_lossy().to_lowercase().contains(&needle))
+            })
+            .collect()
+    }
+
+    fn selected_path(&self) -> Option<PathBuf> {
+        self.session
+            .files()
+            .get(self.selected)
+            .map(|f| f.path.clone())
+    }
+
+    /// Select the file at `index` in `session.files()`, scrolling its row into view.
+    fn select(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.selected = index;
+        if let Some(row) = self.visible(cx).iter().position(|&i| i == index) {
+            self.list.scroll_to_item(row, ScrollStrategy::Top);
+        }
+        if let Some(path) = self.selected_path() {
+            self.session.focus(&path);
+            self.poll_while_busy(cx);
+        }
+        cx.notify();
+    }
+
+    // ---------- drawing ----------
+
+    fn status_text(&self) -> String {
+        match self.session.status() {
+            Status::Ready => "Open a music folder or a file to begin.".into(),
+            Status::Scanning { found } => format!("Scanning… {} found so far", files(found)),
+            Status::Scanned { files: 0 } => "No audio files here.".into(),
+            Status::Scanned { files: n } => format!("{}.", files(n)),
+            Status::Analyzing {
+                cancelling: true, ..
+            } => "Cancelling…".into(),
+            Status::Analyzing { done, total, .. } => format!("Analyzing {done} of {total}…"),
+            Status::Cancelled { analyzed, files: n } => {
+                format!("Cancelled. {analyzed} of {} analyzed.", files(n))
+            }
+            Status::Finished { analyzed } => format!("Analyzed {}.", files(analyzed)),
+        }
+    }
+
+    fn top_bar(&self, theme: &Theme) -> impl IntoElement {
+        let library = self.session.library().map_or_else(
+            || "No library open".to_owned(),
+            |p| f::clean(&p.display().to_string()),
+        );
+        let (mut clean, mut warned, mut problems) = (0, 0, 0);
+        for file in self.session.files() {
+            match self.session.report(&file.path).map(Verdict::of) {
+                Some(Verdict::Clean) => clean += 1,
+                Some(Verdict::Warnings) => warned += 1,
+                Some(Verdict::Problems) => problems += 1,
+                None => {}
+            }
+        }
+        let count = |n: usize, word: &str, color| {
+            (n > 0).then(|| {
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_color(color)
+                            .font_weight(FontWeight::BOLD)
+                            .child(f::thousands(n as u64)),
+                    )
+                    .child(div().text_color(theme.mute).child(word.to_owned()))
+            })
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_4()
+            .px_4()
+            .h(px(44.))
+            .border_b_1()
+            .border_color(theme.rule)
+            .child(div().font_weight(FontWeight::BOLD).child("TuneLens"))
+            .child(
+                div()
+                    .flex_1()
+                    .text_color(theme.mute)
+                    .truncate()
+                    .child(library),
+            )
+            .children(count(clean, "clean", theme.signal))
+            .children(count(warned, "with warnings", theme.caution))
+            .children(count(problems, "with problems", theme.over))
+    }
+
+    fn library_panel(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let visible = self.visible(cx);
+        let rows: Vec<Row> = visible
+            .iter()
+            .map(|&i| {
+                let file = &self.session.files()[i];
+                let report = self.session.report(&file.path);
+                let (marker, color) = match (file.state, report) {
+                    (FileState::Analyzing, _) => ("…", theme.signal),
+                    (_, Some(r)) => {
+                        let verdict = Verdict::of(r);
+                        (verdict.marker(), theme.tone(verdict.tone()))
+                    }
+                    _ => ("·", theme.mute),
+                };
+                Row {
+                    index: i,
+                    marker,
+                    marker_color: color,
+                    name: file
+                        .path
+                        .file_name()
+                        .map_or_else(String::new, |n| f::clean(&n.to_string_lossy())),
+                    codec: report
+                        .and_then(|r| r.audio.codec.as_deref())
+                        .map(present::codec_name)
+                        .unwrap_or_default(),
+                    rate: report
+                        .and_then(|r| r.audio.sample_rate_hz)
+                        .map(|hz| format!("{}k", f::trim_number(f64::from(hz) / 1000.0, 1)))
+                        .unwrap_or_default(),
+                }
+            })
+            .collect();
+        let selected = self.selected;
+        let theme = *theme;
+        let count = if visible.len() == self.session.files().len() {
+            f::thousands(visible.len() as u64)
+        } else {
+            format!("{} of {}", visible.len(), self.session.files().len())
+        };
+        let list = uniform_list(
+            "library",
+            rows.len(),
+            cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                range
+                    .map(|n| {
+                        let row = &rows[n];
+                        let index = row.index;
+                        let name = row.name.clone();
+                        div()
+                            .id(("file", index))
+                            .debug_selector(move || format!("file {name}"))
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_3()
+                            .w_full()
+                            .h(px(26.))
+                            .when(index == selected, |d| d.bg(theme.select))
+                            .when(index != selected, |d| d.hover(|s| s.bg(theme.hover)))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| this.select(index, cx)))
+                            .child(
+                                div()
+                                    .w(px(14.))
+                                    .text_color(row.marker_color)
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(row.marker),
+                            )
+                            .child(div().flex_1().truncate().child(row.name.clone()))
+                            .child(
+                                div()
+                                    .w(px(76.))
+                                    .text_color(theme.mute)
+                                    .truncate()
+                                    .child(row.codec.clone()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(44.))
+                                    .flex()
+                                    .justify_end()
+                                    .text_color(theme.mute)
+                                    .child(row.rate.clone()),
+                            )
+                    })
+                    .collect()
+            }),
+        )
+        .track_scroll(self.list.clone())
+        .w_full()
+        .flex_1();
+        let empty = self.session.files().is_empty();
+        div()
+            .flex()
+            .flex_col()
+            .w(px(380.))
+            .h_full()
+            .bg(theme.panel)
+            .border_r_1()
+            .border_color(theme.rule)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .h(px(36.))
+                    .child(div().font_weight(FontWeight::BOLD).child("Library"))
+                    .child(div().text_color(theme.mute).child(count)),
+            )
+            .child(
+                div()
+                    .mx_3()
+                    .mb_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(theme.raised)
+                    .child(self.filter.clone()),
+            )
+            .when(empty, |d| {
+                d.child(div().px_3().text_color(theme.mute).child(
+                    if self.session.library().is_some() {
+                        "No audio files here yet."
+                    } else {
+                        "Open a music folder, or drop one on this window."
+                    },
+                ))
+            })
+            .when(!empty, |d| d.child(list))
+    }
+
+    fn report_panel(&self, theme: &Theme) -> impl IntoElement {
+        let quiet = |text: &str| {
+            div()
+                .text_color(theme.mute)
+                .child(text.to_owned())
+                .into_any_element()
+        };
+        let body = match self.session.files().get(self.selected) {
+            None => quiet("Nothing selected."),
+            Some(file) => match self.session.report(&file.path) {
+                None if file.state == FileState::Analyzing => quiet("Analyzing…"),
+                None => quiet("Not analyzed yet."),
+                Some(report) => report_view::overview(report, theme),
+            },
+        };
+        div()
+            .id("report")
+            .flex_1()
+            .h_full()
+            .overflow_y_scroll()
+            .px_6()
+            .py_5()
+            .child(div().max_w(px(860.)).child(body))
+    }
+
+    fn status_bar(&self, theme: &Theme) -> impl IntoElement {
+        let (text, color) = match &self.notice {
+            Some(notice) => (notice.to_string(), theme.caution),
+            None => (self.status_text(), theme.mute),
+        };
+        div()
+            .debug_selector(|| "status".into())
+            .flex()
+            .items_center()
+            .px_4()
+            .h(px(28.))
+            .border_t_1()
+            .border_color(theme.rule)
+            .text_color(color)
+            .child(text)
+    }
+}
+
+/// One library row, resolved before the list renders.
+struct Row {
+    index: usize,
+    marker: &'static str,
+    marker_color: gpui::Hsla,
+    name: String,
+    codec: String,
+    rate: String,
+}
+
+/// "1 file", "22 files".
+fn files(n: usize) -> String {
+    format!(
+        "{} {}",
+        f::thousands(n as u64),
+        if n == 1 { "file" } else { "files" }
+    )
+}
+
+impl Focusable for Workspace {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::for_appearance(window.appearance());
+        self.filter.update(cx, |input, _| {
+            input.placeholder_color = theme.mute;
+            input.cursor_color = theme.signal;
+            input.selection_color = theme.select;
+        });
+        div()
+            .track_focus(&self.focus)
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme.background)
+            .text_color(theme.text)
+            .text_size(px(14.))
+            .child(self.top_bar(&theme))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.library_panel(&theme, cx))
+                    .child(self.report_panel(&theme)),
+            )
+            .child(self.status_bar(&theme))
+    }
+}
