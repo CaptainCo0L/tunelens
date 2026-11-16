@@ -8,7 +8,7 @@
 - **Primary language:** Python 3.12+
 - **Target platforms:** Linux, Windows, macOS
 - **Interface:** Keyboard-driven terminal application
-- **Status:** v0.1 in progress. Core engine and TUI built test-first (73 tests).
+- **Status:** v0.1 in progress. Core engine and TUI built test-first (77 tests).
 
 Companion documents:
 
@@ -71,7 +71,7 @@ FFmpeg and FFprobe run as subprocesses rather than in-process bindings, so that 
 
 Initial targets: MP3, FLAC, WAV, AIFF/AIF, M4A (AAC and ALAC), raw AAC (ADTS), Ogg Vorbis, Opus, WavPack, Monkey's Audio (APE).
 
-Tags are read through one Mutagen parse with explicit key maps (ID3 frames, MP4 atoms, Vorbis/APEv2 names), not Mutagen's "easy" views, which exist for ID3 only in MP3. If Mutagen finds no tags at all, FFprobe's tags are used (this covers RIFF INFO chunks in WAV, the format FFmpeg itself writes and Mutagen cannot read).
+Tags are read through one Mutagen parse with explicit key maps (ID3 frames, MP4 atoms, Vorbis/APEv2 names), not Mutagen's "easy" views, which exist for ID3 only in MP3. FFprobe fills any common tag Mutagen did not provide, length-bounded like every tag (this covers RIFF INFO chunks in WAV, the format FFmpeg itself writes and Mutagen cannot read). Raw entries from FFprobe are prefixed `ffprobe:`.
 
 Support is **capability-based**. FFprobe decides the container from file content. The extension is only used to decide which files a scan picks up. If a tool can't parse a file, the report records a problem and the app carries on.
 
