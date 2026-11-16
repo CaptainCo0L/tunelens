@@ -122,3 +122,83 @@ def test_a_full_scale_run_stays_on_one_rail():
     result = measure(stream_of([1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0]))
     assert result.full_scale_samples == 7
     assert result.longest_full_scale_run == 2
+
+
+def pieces(*parts, rate=48_000, chunk=4_096):
+    """Mono stream of (kind, seconds) parts: "tone" = 1 kHz at half scale, "quiet" = zeros."""
+    blocks = []
+    for kind, seconds in parts:
+        t = np.arange(round(rate * seconds)) / rate
+        blocks.append(0.5 * np.sin(2 * np.pi * 1_000 * t) if kind == "tone" else 0 * t)
+    frames = np.concatenate(blocks).astype(np.float32)[:, None]
+    return SampleStream(rate, 1, (frames[i : i + chunk] for i in range(0, len(frames), chunk)))
+
+
+def test_silence_is_measured_at_the_start_end_and_between():
+    result = measure(
+        pieces(("quiet", 0.5), ("tone", 1.0), ("quiet", 0.25), ("tone", 1.0), ("quiet", 0.75))
+    )
+    assert result.leading_silence_s == pytest.approx(0.5, abs=0.01)
+    assert result.longest_inner_silence_s == pytest.approx(0.25, abs=0.01)
+    assert result.trailing_silence_s == pytest.approx(0.75, abs=0.01)
+
+
+def test_a_wholly_silent_stream_is_all_leading_silence():
+    result = measure(pieces(("quiet", 2.0)))
+    assert result.leading_silence_s == pytest.approx(2.0, abs=0.01)
+    assert result.trailing_silence_s == 0.0
+    assert result.longest_inner_silence_s == 0.0
+
+
+def test_quiet_but_not_silent_audio_is_not_silence():
+    t = np.arange(48_000) / 48_000
+    quiet = (0.002 * np.sin(2 * np.pi * 1_000 * t)).astype(np.float32)[:, None]  # -54 dBFS
+    result = measure(SampleStream(48_000, 1, iter([quiet])))
+    assert result.leading_silence_s == 0.0
+
+
+def noise(*, cutoff_hz=None, rate=48_000, seconds=3.0, chunk=4_096, seed=7):
+    """White noise at -16 dBFS RMS, optionally with an ideal (brick-wall) low-pass."""
+    rng = np.random.default_rng(seed)
+    x = rng.normal(0, 0.15, int(rate * seconds))
+    if cutoff_hz is not None:
+        spectrum = np.fft.rfft(x)
+        spectrum[np.fft.rfftfreq(len(x), 1 / rate) > cutoff_hz] = 0
+        x = np.fft.irfft(spectrum, len(x))
+    frames = x.astype(np.float32)[:, None]
+    return SampleStream(rate, 1, (frames[i : i + chunk] for i in range(0, len(frames), chunk)))
+
+
+def band_level(result, centre_hz):
+    [(_, level)] = [b for b in result.spectrum_bands if abs(b[0] - centre_hz) < 1]
+    return level
+
+
+def test_sine_energy_lands_in_its_third_octave_band_at_its_rms_level():
+    result = measure(sine(0.5, seconds=2.0))
+    assert band_level(result, 1000) == pytest.approx(-9.03, abs=0.1)
+    assert band_level(result, 4000) < -60
+
+
+def test_band_levels_add_up_to_the_rms_level():
+    result = measure(noise())
+    total = 10 * np.log10(sum(10 ** (level / 10) for _, level in result.spectrum_bands))
+    assert total == pytest.approx(result.rms_dbfs, abs=0.3)
+
+
+def test_cutoff_of_low_passed_noise_is_found():
+    assert measure(noise(cutoff_hz=16_000)).spectral_cutoff_hz == pytest.approx(16_000, abs=200)
+
+
+def test_full_band_noise_has_no_cutoff_below_nyquist():
+    assert measure(noise()).spectral_cutoff_hz is None
+
+
+def test_a_pure_tone_is_not_broadband_so_has_no_cutoff_estimate():
+    assert measure(sine(0.5, seconds=2.0)).spectral_cutoff_hz is None
+
+
+def test_too_short_for_one_fft_block_has_no_spectrum():
+    result = measure(sine(0.5, seconds=0.1))
+    assert result.spectrum_bands == []
+    assert result.spectral_cutoff_hz is None

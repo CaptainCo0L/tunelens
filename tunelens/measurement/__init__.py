@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from tunelens.measurement.spectrum import Spectrum
+
 
 @dataclass(frozen=True)
 class SampleStream:
@@ -22,6 +24,7 @@ class SampleStream:
 @dataclass(frozen=True)
 class MeasurementSettings:
     full_scale_threshold_dbfs: float = -0.1
+    silence_threshold_dbfs: float = -60.0
 
 
 DEFAULT_SETTINGS = MeasurementSettings()
@@ -48,6 +51,11 @@ class SignalMeasurements:
     dc_offset: list[float] = field(default_factory=list)  # per channel, linear (full scale = 1)
     channel_balance_db: float | None = None  # stereo only: left RMS minus right RMS
     stereo_correlation: float | None = None  # stereo only: Pearson, -1..1; None if a side is flat
+    leading_silence_s: float = 0.0  # a wholly silent file is all leading silence
+    trailing_silence_s: float = 0.0
+    longest_inner_silence_s: float = 0.0
+    spectrum_bands: list[tuple[float, float]] = field(default_factory=list)  # (Hz, dBFS RMS)
+    spectral_cutoff_hz: float | None = None  # heuristic; see measurement/spectrum.py
 
 
 def _dbfs(x: float) -> float:
@@ -61,6 +69,48 @@ def _runs(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return starts, ends - starts
 
 
+SILENCE_WINDOW_S = 0.01
+
+
+class _Silence:
+    """Silence in fixed windows: a window is silent when every sample in it, on every
+    channel, is below the threshold. Partial windows carry over between chunks."""
+
+    def __init__(self, sample_rate: int, threshold: float):
+        self.window = max(1, round(sample_rate * SILENCE_WINDOW_S))
+        self.threshold = threshold
+        self.pending = np.zeros(0, dtype=np.float32)
+        self.index = 0  # windows seen
+        self.first_loud: int | None = None
+        self.last_loud: int | None = None
+        self.longest_gap = 0  # in windows, between loud windows
+
+    def feed(self, frame_peaks: np.ndarray, final: bool = False) -> None:
+        data = np.concatenate([self.pending, frame_peaks])
+        whole = len(data) // self.window * self.window
+        loud = data[:whole].reshape(-1, self.window).max(axis=1) >= self.threshold
+        if final and whole < len(data):
+            loud = np.append(loud, data[whole:].max() >= self.threshold)
+            whole = len(data)
+        self.pending = data[whole:]
+        for offset in np.flatnonzero(loud):
+            i = self.index + int(offset)
+            if self.first_loud is None:
+                self.first_loud = i
+            else:
+                self.longest_gap = max(self.longest_gap, i - self.last_loud - 1)
+            self.last_loud = i
+        self.index += len(loud)
+
+    def seconds(self, frames: int, rate: int) -> tuple[float, float, float]:
+        """(leading, trailing, longest inner) silence in seconds."""
+        if self.first_loud is None:
+            return frames / rate, 0.0, 0.0
+        leading = self.first_loud * self.window
+        trailing = max(0, frames - (self.last_loud + 1) * self.window)
+        return leading / rate, trailing / rate, self.longest_gap * self.window / rate
+
+
 def measure(
     stream: SampleStream, settings: MeasurementSettings = DEFAULT_SETTINGS
 ) -> SignalMeasurements:
@@ -70,6 +120,8 @@ def measure(
     channel_sum = np.zeros(stream.channels)
     channel_squares = np.zeros(stream.channels)
     cross = 0.0  # sum of left * right, stereo only
+    silence = _Silence(stream.sample_rate, 10 ** (settings.silence_threshold_dbfs / 20))
+    spectrum = Spectrum(stream.sample_rate)
     full_scale = 0
     longest_run = 0
     # Run still open at the end of the previous chunk, per channel and rail (+1, -1).
@@ -77,8 +129,10 @@ def measure(
 
     for chunk in stream.chunks:
         magnitude = np.abs(chunk)
+        silence.feed(magnitude.max(axis=1))
         peak = max(peak, float(magnitude.max(initial=0.0)))
         wide = chunk.astype(np.float64)
+        spectrum.feed(wide.mean(axis=1))
         channel_sum += wide.sum(axis=0)
         channel_squares += np.square(wide).sum(axis=0)
         if stream.channels == 2:
@@ -100,7 +154,9 @@ def measure(
                 longest_run = max(longest_run, int(lengths.max()))
                 open_run[ch, rail] = int(lengths[-1]) if reaches_end else 0
 
+    silence.feed(np.zeros(0, dtype=np.float32), final=True)
     frames = count // max(stream.channels, 1)
+    leading, trailing, inner = silence.seconds(frames, stream.sample_rate)
     peak_db = _dbfs(peak)
     rms_db = _dbfs((channel_squares.sum() / count) ** 0.5) if count else float("-inf")
     balance, correlation = _stereo(channel_sum, channel_squares, cross, frames)
@@ -115,6 +171,11 @@ def measure(
         dc_offset=[float(v) for v in channel_sum / frames] if frames else [],
         channel_balance_db=balance,
         stereo_correlation=correlation,
+        leading_silence_s=leading,
+        trailing_silence_s=trailing,
+        longest_inner_silence_s=inner,
+        spectrum_bands=spectrum.bands(),
+        spectral_cutoff_hz=spectrum.cutoff_hz(),
     )
 
 

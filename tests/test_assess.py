@@ -169,3 +169,31 @@ def test_channel_rules_are_info_only():
         "signal.dc_offset": "info",
         "signal.negative_correlation": "info",
     }
+
+
+def silent_for(leading, frames=96_000, rate=48_000):
+    return SignalMeasurements(
+        -90.0, -95.0, 5.0, 0, 0, frames, rate, [0.0], None, None, leading, 0.0, 0.0
+    )
+
+
+def test_a_wholly_silent_file_is_a_warning():
+    [obs] = [o for o in assess(evidence(), silent_for(2.0)) if o.rule == "signal.silent"]
+    assert obs.severity == "warning"
+    assert "signal.silent" not in rules(evidence(), silent_for(1.9))
+
+
+def spectral(cutoff_hz, rate=44_100):
+    return SignalMeasurements(-6.0, -16.0, 10.0, 0, 0, 3 * rate, rate, spectral_cutoff_hz=cutoff_hz)
+
+
+@pytest.mark.parametrize(
+    ("lossless", "cutoff", "fires"),
+    [(True, 16_000.0, True), (True, None, False), (False, 16_000.0, False)],
+)
+def test_spectral_cutoff_is_observed_only_in_lossless_files(lossless, cutoff, fires):
+    audio = dict(codec="flac", lossless=True) if lossless else LOSSY
+    found = {o.rule: o for o in assess(evidence(**audio), spectral(cutoff))}
+    assert ("signal.spectral_cutoff" in found) is fires
+    if fires:
+        assert found["signal.spectral_cutoff"].severity == "info"  # never higher (spec 5.5)

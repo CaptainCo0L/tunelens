@@ -72,6 +72,13 @@ _Avoid_: volume, level (those are sample-domain)
 How alike the left and right channels are over the whole file, from −1 (inverted) through 0 (unrelated) to 1 (identical).
 _Avoid_: phase (a related but different property)
 
+**Silence**:
+Audio below −60 dBFS on every channel for at least one 10 ms window. Distinct from digital silence (exact zeros), which is one kind of silence.
+
+**Spectral cutoff**:
+The frequency above which a file's average spectrum falls far below its midrange level. An estimate, and not by itself evidence of a lossy source.
+_Avoid_: lowpass (that is what an encoder does, not what is measured)
+
 ## Judging the evidence
 
 **Observation**:

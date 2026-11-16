@@ -20,6 +20,7 @@ GENERATED = Path(__file__).parent / "fixtures" / "generated"
 HAVE_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 
 SINE = "sine=frequency=1000:sample_rate=48000:duration=2"
+NOISE = "anoisesrc=color=white:amplitude=0.3:seed=42:sample_rate=44100:duration=3"
 HALF_SINE = "aevalsrc=0.5*sin(2*PI*1000*t)|0.5*sin(2*PI*1000*t):s=48000:d=2"
 TAGS = (
     "-metadata",
@@ -100,6 +101,19 @@ RECIPES: dict[str, tuple[str | None, Callable[[Path, Path], None]]] = {
         _lavfi("anullsrc=r=44100:cl=stereo", "-t", "1", "-c:a", "pcm_s16le"),
     ),
     **{name: (f.encoder, _lavfi(HALF_SINE, *TAGS, *f.args)) for name, f in FORMATS.items()},
+    # Seeded white noise (broadband, so a spectral cutoff is meaningful): lossless, a 128 kb/s
+    # MP3 of it (LAME low-passes), and that MP3 decoded back to FLAC (a lossy transcode).
+    "noise.flac": ("flac", _lavfi(NOISE, "-ac", "2", "-c:a", "flac")),
+    # Stereo matters: LAME picks its low-pass per channel, so 128k mono keeps ~20 kHz but
+    # 128k stereo cuts at ~16.8 kHz.
+    "noise_128k.mp3": (
+        "libmp3lame",
+        _lavfi(NOISE, "-ac", "2", "-c:a", "libmp3lame", "-b:a", "128k"),
+    ),
+    "transcoded.flac": (
+        None,
+        lambda d, out: _ffmpeg("-i", str(d / "noise_128k.mp3"), "-c:a", "flac", str(out)),
+    ),
     "damaged.flac": (None, _damaged),
     # An interrupted download: the header still declares 2 s, but only ~1 s decodes.
     "truncated.flac": (

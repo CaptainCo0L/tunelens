@@ -54,6 +54,8 @@ async def test_selecting_a_file_shows_its_report(fixtures):
         assert "-6.02 dBFS" in signal
         assert "-6.0 LUFS" in signal and "-6.0 dBTP" in signal
         assert "1.000" in signal  # stereo correlation of identical channels
+        assert "none below Nyquist" in signal  # a pure tone has no cutoff estimate
+        [bar] = [c for c in signal if "-9.0 dB" in c and "█" in c]  # 1 kHz band at -9.03
 
 
 async def test_tag_text_that_looks_like_markup_is_shown_literally(fixtures, tmp_path):

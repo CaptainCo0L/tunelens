@@ -14,7 +14,7 @@ def _finite(value):
         return None if math.isnan(value) else ("inf" if value > 0 else "-inf")
     if isinstance(value, dict):
         return {k: _finite(v) for k, v in value.items()}
-    if isinstance(value, list):
+    if isinstance(value, list | tuple):  # spectrum bands are (Hz, dB) tuples
         return [_finite(v) for v in value]
     return value
 

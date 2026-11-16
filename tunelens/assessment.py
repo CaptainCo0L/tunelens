@@ -189,6 +189,45 @@ def signal_true_peak_over(_i, _signal, loudness: Loudness | None) -> Observation
     )
 
 
+def signal_silent(_i, signal: SignalMeasurements | None, _loudness=None):
+    if signal is None or not signal.decoded_frames or not signal.analysis_sample_rate_hz:
+        return None
+    duration = signal.decoded_frames / signal.analysis_sample_rate_hz
+    if signal.leading_silence_s < duration:
+        return None
+    return Observation(
+        rule="signal.silent",
+        observed={"silent_seconds": round(duration, 3)},
+        why_it_matters="The whole file is below the silence threshold: no audible content.",
+        limitations=["Threshold -60 dBFS: extremely quiet recordings would also be flagged."],
+        severity="warning",
+    )
+
+
+def signal_spectral_cutoff(i: Inspection, signal: SignalMeasurements | None, _loudness=None):
+    # Lossy encoders low-pass by design, so a cutoff is only notable in a lossless file.
+    if i.audio.lossless is not True or signal is None or signal.spectral_cutoff_hz is None:
+        return None
+    return Observation(
+        rule="signal.spectral_cutoff",
+        observed={
+            "cutoff_hz": round(signal.spectral_cutoff_hz),
+            "nyquist_hz": signal.analysis_sample_rate_hz // 2,
+        },
+        why_it_matters=(
+            "Content stops well below the format's limit, as it would if this lossless file "
+            "had been made from a lossy source."
+        ),
+        limitations=[
+            "Mastering, recording equipment, the source material and processing all cause "
+            "cutoffs too.",
+            "A lossy-to-lossless transcode cannot be proven from the final file alone.",
+            "Estimated from the whole-file average spectrum; unreliable for quiet or sparse music.",
+        ],
+        severity="info",  # never higher: see spec 5.5 and ADR 0001
+    )
+
+
 DC_OFFSET_LIMIT = 0.01  # -40 dBFS
 MONO_CORRELATION = 0.999
 MONO_BALANCE_DB = 0.1
@@ -254,6 +293,8 @@ DEFAULT_RULES: tuple[Rule, ...] = (
     tags_no_artwork,
     signal_full_scale_runs,
     signal_true_peak_over,
+    signal_silent,
+    signal_spectral_cutoff,
     signal_dc_offset,
     signal_negative_correlation,
     signal_mono_as_stereo,

@@ -121,3 +121,29 @@ def test_inter_sample_overs_are_reported_as_a_warning(fixtures, toolchain):
     data = exported(build_report(fixtures / "isp.wav", toolchain))
     [obs] = [o for o in data["observations"] if o["rule"] == "signal.true_peak_over"]
     assert obs["severity"] == "warning"
+
+
+def test_digital_silence_file_is_observed_as_silent(fixtures, toolchain):
+    data = exported(build_report(fixtures / "silence.wav", toolchain))
+    assert "signal.silent" in {o["rule"] for o in data["observations"]}
+    assert "signal.silent" not in {
+        o["rule"] for o in exported(build_report(fixtures / "tone.flac", toolchain))["observations"]
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "cut", "observed"),
+    [
+        ("noise.flac", False, False),  # lossless, full band
+        ("noise_128k.mp3", True, False),  # cut, but a lossy encoder is expected to low-pass
+        ("transcoded.flac", True, True),  # a lossless file that carries a lossy cutoff
+    ],
+)
+def test_spectral_cutoff_on_real_encodes(fixtures, toolchain, name, cut, observed):
+    data = exported(build_report(fixtures / name, toolchain))
+    cutoff = data["signal"]["spectral_cutoff_hz"]
+    if cut:
+        assert 14_000 < cutoff < 20_000
+    else:
+        assert cutoff is None
+    assert ("signal.spectral_cutoff" in {o["rule"] for o in data["observations"]}) is observed

@@ -94,8 +94,41 @@ def signal_rows(r: Report) -> list[tuple[str, Text]]:
             "Stereo correlation",
             f.plain(None if s.stereo_correlation is None else f"{s.stereo_correlation:.3f}"),
         ),
+        ("Leading silence", Text(f"{s.leading_silence_s:.2f} s")),
+        ("Trailing silence", Text(f"{s.trailing_silence_s:.2f} s")),
+        ("Longest inner silence", Text(f"{s.longest_inner_silence_s:.2f} s")),
+        (
+            "Spectral cutoff",
+            Text("none below Nyquist", style="dim")
+            if s.spectral_cutoff_hz is None
+            else Text(f"{s.spectral_cutoff_hz / 1000:.1f} kHz (estimate)"),
+        ),
         *loudness_rows(r),
+        *spectrum_rows(r),
     ]
+
+
+SPECTRUM_FLOOR_DB = -90.0
+SPECTRUM_WIDTH = 40
+
+
+def _band_label(hz: float) -> str:
+    return f"{hz / 1000:.3g} kHz" if hz >= 1000 else f"{hz:.3g} Hz"
+
+
+def spectrum_rows(r: Report) -> list[tuple[str, Text]]:
+    """Third-octave band levels as bars, floor -90 dBFS."""
+    bands = r.signal.spectrum_bands if r.signal else []
+    if not bands:
+        return [("Spectrum", Text("too short to measure", style="dim"))]
+    rows = []
+    for n, (hz, level) in enumerate(bands):
+        fill = 0.0 if level == float("-inf") else max(0.0, 1 - level / SPECTRUM_FLOOR_DB)
+        bar = "█" * round(fill * SPECTRUM_WIDTH)
+        value = Text(bar, style="cyan")
+        value.append(f" {level:.1f} dB" if level != float("-inf") else " −∞", style="dim")
+        rows.append((("Spectrum  " if n == 0 else "") + _band_label(hz), value))
+    return rows
 
 
 def loudness_rows(r: Report) -> list[tuple[str, Text]]:

@@ -8,7 +8,7 @@
 - **Primary language:** Python 3.12+
 - **Target platforms:** Linux, Windows, macOS
 - **Interface:** Keyboard-driven terminal application
-- **Status:** v0.1 done; v0.2 in progress (loudness, true peak, channel measurements). 112 tests, built test-first.
+- **Status:** v0.1 done; v0.2 analysis done (loudness, true peak, channels, silence, spectrum, cutoff); spectrogram view open. 129 tests, built test-first.
 
 Companion documents:
 
@@ -141,6 +141,9 @@ Signal analysis works on decoded audio, streamed in chunks, and never modifies t
 | Channel balance | Stereo only: left RMS − right RMS, dB |
 | Stereo correlation | Stereo only: Pearson correlation of left and right, −1…1; none if a side is flat |
 | Integrated loudness, loudness range, true peak | FFmpeg `ebur128` (EBU R128 / BS.1770, 4× oversampled true peak), run in the same decode pass. Reported to 0.1 dB, FFmpeg's summary precision. Integrated loudness is null below the −70 LUFS absolute gate |
+| Leading, trailing, longest inner silence | 10 ms windows; a window is silent when every sample on every channel is below −60 dBFS. A wholly silent file is all leading silence |
+| Spectrum | Mono mix, Hann-windowed 8,192-point FFT blocks, averaged; reported as third-octave band levels (base-2 centres, 24.8 Hz–20.2 kHz) in dBFS RMS, so the bands sum to the RMS level |
+| Spectral cutoff (estimate) | Highest frequency within 30 dB of the 1–5 kHz median level (100 Hz smoothing); none when that is within 5% of Nyquist |
 | Analysis sample rate | Rate of the decoded audio (no resampling for level measurements) |
 
 **Planned (v0.2+):** FFT spectrum, spectrogram, frequency-band energy, high-frequency cutoff estimate, channel correlation and balance, DC offset, silence detection, and **true peak and integrated loudness (EBU R128 / ITU-R BS.1770)**. Use FFmpeg's `ebur128=peak=true` filter rather than a home-grown implementation.
@@ -174,7 +177,8 @@ Initial rules:
 | `signal.dc_offset` | Any channel's DC offset beyond ±0.01 (−40 dBFS) | info |
 | `signal.negative_correlation` | Stereo correlation < 0 | info |
 | `signal.mono_as_stereo` | Correlation ≥ 0.999 and balance within 0.1 dB | info |
-| `signal.spectral_cutoff` (v0.2) | Energy drops sharply below Nyquist | info, never higher |
+| `signal.spectral_cutoff` | **Lossless files only** (lossy encoders low-pass by design): a spectral cutoff below Nyquist | info, never higher |
+| `signal.silent` | The whole file is below the silence threshold | warning |
 
 A spectral cutoff can come from mastering, recording equipment, source material or processing. Never call a file "fake lossless" on spectral evidence. A lossy-to-lossless transcode cannot always be proven from the final file.
 
@@ -407,10 +411,11 @@ Changing a field's meaning or removing it bumps the `schema_version` major. Addi
 
 ### v0.2 — Advanced signal analysis
 
-- [ ] FFT spectrum and spectrogram views.
-- [ ] Spectral cutoff estimate (`info` only).
+- [x] FFT spectrum (third-octave bars in the Signal tab).
+- [ ] Spectrogram view.
+- [x] Spectral cutoff estimate (`info` only, lossless files only).
 - [x] DC offset, channel correlation/balance (+ rules).
-- [ ] Silence detection.
+- [x] Silence detection (+ `signal.silent`).
 - [x] True peak and integrated loudness via `ebur128`, in the same decode pass (+ `signal.true_peak_over`).
 - [ ] Setting to skip true peak: its 4× oversampling makes decoding ~4.5× slower (0.94 s vs 0.21 s for a 5-min FLAC).
 
