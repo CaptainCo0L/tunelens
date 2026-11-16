@@ -260,7 +260,7 @@ where
     SignalMeasurements {
         sample_peak_dbfs: peak_db,
         rms_dbfs: rms_db,
-        crest_factor_db: (acc.peak > 0.0).then(|| peak_db - rms_db),
+        crest_factor_db: (acc.peak > 0.0).then_some(peak_db - rms_db),
         full_scale_samples: acc.full_scale,
         longest_full_scale_run: acc.longest_run,
         decoded_frames: acc.frames,
