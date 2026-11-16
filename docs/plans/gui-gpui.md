@@ -194,7 +194,7 @@ GPUI's heavy, platform-specific build stays out of `cargo test -p tunelens` and 
 2. **`batch`**, test-first. **Done:** three tests at its interface, each mutation-checked.
 3. **`Session`**, extracted from `app.rs`, with the race and cancel tests moved to its interface. **Done.**
 4. **`present`**, test-first, seeded from the redesign. **Done.**
-5. **CLI commands** (`inspect`, `audit`, `--json`, `--fail-on`); **delete the ratatui UI** and its dependencies (ratatui, crossterm), and remove the screenshot example.
+5. **CLI commands** (`inspect`, `audit`, `--json`, `--fail-on`); **delete the ratatui UI** and its dependencies (ratatui, crossterm), and remove the screenshot example. **Done**, plus `--color auto|always|never` (forcing colour made it testable, and pagers need it). `batch_bench` moved to the engine crate. ADR 0004 written. Reviewing real output found a bar-drawing bug the TUI also had: a level under 1/8 into a cell drew a zero-width glyph, so that bar came out one cell short.
 6. **GPUI app, slice by slice:**
    - window and library list;
    - headline and meter bridge;
@@ -210,4 +210,4 @@ GPUI's heavy, platform-specific build stays out of `cargo test -p tunelens` and 
 
 **Later:** macOS (Metal build, `.app` bundle, signing). CI once there's a remote.
 
-ADR 0004 will record: GPUI for the desktop app (over egui, iced, Slint and Tauri) and the TUI's retirement in favour of CLI commands. GPUI's trade-offs: GPU-rendered, native and proven by Zed; but pre-1.0 with API churn, sparse widgets (no text input), thin docs and a heavy build.
+[ADR 0004](../adr/0004-gpui-desktop-app-and-cli-commands.md) records: GPUI for the desktop app (over egui, iced, Slint and Tauri) and the TUI's retirement in favour of CLI commands. GPUI's trade-offs: GPU-rendered, native and proven by Zed; but pre-1.0 with API churn, sparse widgets (no text input), thin docs and a heavy build.

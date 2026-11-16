@@ -1,5 +1,5 @@
 //! Library throughput: one file at a time (like `--json`) vs `batch::analyze_all`, which
-//! runs one worker per CPU core.  Usage: cargo run --release -p tunelens-cli --example batch_bench -- DIR
+//! runs one worker per CPU core.  Usage: cargo run --release -p tunelens --example batch_bench -- DIR
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;

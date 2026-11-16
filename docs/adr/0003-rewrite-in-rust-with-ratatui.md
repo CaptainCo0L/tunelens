@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted; the ratatui interface is superseded by ADR 0004
 ---
 
 # Rewrite in Rust with ratatui
