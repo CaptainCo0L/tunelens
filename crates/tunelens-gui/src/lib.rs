@@ -28,5 +28,6 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("secondary-x", Cut, input),
         KeyBinding::new("home", Home, input),
         KeyBinding::new("end", End, input),
+        KeyBinding::new("escape", workspace::Escape, None),
     ]);
 }

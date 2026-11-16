@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use gpui::{
     App, Context, Div, Entity, ExternalPaths, FocusHandle, Focusable, FontWeight,
     PathPromptOptions, ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window,
-    div, prelude::*, px, uniform_list,
+    actions, div, prelude::*, px, uniform_list,
 };
 use tunelens::present::{self, Verdict, format as f};
 use tunelens::session::{AnalyzeError, FileState, Session, Status};
@@ -17,6 +17,8 @@ use tunelens::toolchain::Toolchain;
 use crate::report_view;
 use crate::text_input::TextInput;
 use crate::theme::Theme;
+
+actions!(tunelens, [Escape]);
 
 /// How often the window applies background results while the session is busy.
 const POLL: Duration = Duration::from_millis(30);
@@ -217,6 +219,15 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Esc: clear the filter if there is one, otherwise cancel a running batch.
+    fn escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.filter.read(cx).content.is_empty() {
+            self.filter.update(cx, |input, cx| input.clear(cx));
+        } else {
+            self.cancel(cx);
+        }
+    }
+
     fn cancel(&mut self, cx: &mut Context<Self>) {
         self.session.cancel();
         cx.notify();
@@ -403,7 +414,13 @@ impl Workspace {
                     .px_3()
                     .h(px(36.))
                     .child(div().font_weight(FontWeight::BOLD).child("Library"))
-                    .child(div().text_color(theme.mute).child(count)),
+                    .child({
+                        let selector = format!("count {count}");
+                        div()
+                            .debug_selector(move || selector)
+                            .text_color(theme.mute)
+                            .child(count)
+                    }),
             )
             .child(
                 div()
@@ -413,6 +430,12 @@ impl Workspace {
                     .py_1()
                     .rounded_md()
                     .bg(theme.raised)
+                    .id("filter")
+                    .debug_selector(|| "filter".into())
+                    .cursor_text()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        window.focus(&this.filter.focus_handle(cx));
+                    }))
                     .child(self.filter.clone()),
             )
             .when(empty, |d| {
@@ -595,6 +618,8 @@ impl Render for Workspace {
         });
         div()
             .track_focus(&self.focus)
+            .key_context("Workspace")
+            .on_action(cx.listener(Self::escape))
             .size_full()
             .flex()
             .flex_col()

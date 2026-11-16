@@ -180,3 +180,35 @@ fn analyze_all_marks_every_file_with_what_it_needs() {
     assert!(drawn(cx, "button Open folder"));
     assert!(drawn(cx, "button Open file"));
 }
+
+/// A selector built at run time; debug_bounds wants a `&'static str`.
+fn selector(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+#[test]
+fn the_filter_narrows_the_library_and_escape_clears_it() {
+    let Some(dir) = common::fixtures() else {
+        return;
+    };
+    let total = common::recipe_names()
+        .into_iter()
+        .filter(|n| dir.join(n).exists())
+        .count();
+    let (_, cx) = window_on(dir);
+    click(cx, "filter");
+    cx.simulate_input("noise");
+    cx.run_until_parked();
+    assert!(
+        drawn(cx, selector(format!("count 2 of {total}"))),
+        "noise.flac and noise_128k.mp3"
+    );
+    // Esc empties the box: without it, the next word would extend "noise" and match nothing.
+    cx.simulate_keystrokes("escape");
+    cx.simulate_input("tone");
+    cx.run_until_parked();
+    assert!(
+        drawn(cx, selector(format!("count 5 of {total}"))),
+        "the five tone.* files"
+    );
+}
