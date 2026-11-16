@@ -30,6 +30,16 @@ impl Default for MeasurementSettings {
     }
 }
 
+/// EBU R128 / ITU-R BS.1770, measured by FFmpeg's ebur128 filter (see decoding).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Loudness {
+    /// None: nothing passed the -70 LUFS absolute gate.
+    pub integrated_lufs: Option<f64>,
+    pub loudness_range_lu: f64,
+    /// Oversampled; at least the sample peak, and may exceed 0 dBTP.
+    pub true_peak_dbtp: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SignalMeasurements {
     pub sample_peak_dbfs: f64,
