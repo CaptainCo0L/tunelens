@@ -1,14 +1,14 @@
-//! Library throughput: one file at a time (like `--json`) vs the app's analyze-all, which
-//! runs one worker per CPU core.  Usage: cargo run --release --example batch_bench -- DIR
+//! Library throughput: one file at a time (like `--json`) vs `batch::analyze_all`, which
+//! runs one worker per CPU core.  Usage: cargo run --release -p tunelens-cli --example batch_bench -- DIR
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use tunelens::batch::analyze_all;
 use tunelens::library::scan;
 use tunelens::report::build_report;
 use tunelens::toolchain::Toolchain;
-use tunelens_cli::app::App;
 
 fn main() {
     let dir = PathBuf::from(std::env::args().nth(1).expect("DIR"));
@@ -22,11 +22,14 @@ fn main() {
     }
     let sequential = start.elapsed();
 
-    let mut app = App::new(Toolchain::detect(), Some(dir));
-    app.settle(Duration::from_secs(600));
     let start = Instant::now();
-    app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE));
-    app.settle(Duration::from_secs(600));
+    analyze_all(
+        files.clone(),
+        &toolchain,
+        0,
+        &AtomicBool::new(false),
+        |_, _| {},
+    );
     let parallel = start.elapsed();
 
     let cores = std::thread::available_parallelism().map_or(1, usize::from);

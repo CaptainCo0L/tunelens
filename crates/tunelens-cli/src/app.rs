@@ -1,16 +1,11 @@
 //! The ratatui app: library list on the left, report tabs on the right.
 //!
-//! The UI only calls `scan()`, `build_report()` and the JSON export. Work runs on threads
-//! that send messages back over a channel; `App` applies them on the UI thread. Analyze-all
-//! spreads files across one worker per CPU core.
+//! The library, its reports and the background analysis live in `tunelens::session::Session`;
+//! `App` holds only what the terminal view needs (selection, filter, tab, prompt) and turns
+//! the session's status into words.
 
-use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
@@ -23,109 +18,46 @@ use ratatui::widgets::{
 };
 
 use crate::ui::{self, format as f, theme};
-use tunelens::export::to_json_array;
-use tunelens::library::scan;
-use tunelens::report::{Report, build_report};
+use tunelens::report::Report;
+use tunelens::session::{AnalyzeError, ExportError, FileEntry, FileState, Session, Status};
 use tunelens::toolchain::Toolchain;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FileState {
-    Pending,
-    Analyzing,
-    Analyzed,
-    Problem,
-}
-
-#[derive(Clone, Debug)]
-pub struct FileEntry {
-    pub path: PathBuf,
-    pub size: Option<u64>,
-    pub state: FileState,
-}
-
-/// Messages from worker threads, tagged with the library generation they belong to:
-/// anything from an older library is dropped.
-enum Msg {
-    Scanned(u64, Vec<(PathBuf, Option<u64>)>),
-    ScanDone(u64),
-    Started(u64, PathBuf),
-    Finished(u64, PathBuf, Box<Report>),
-    Abandoned(u64, PathBuf),
-    BatchDone(u64, bool),
-}
 
 struct Prompt {
     title: &'static str,
     input: String,
 }
 
-/// Counts live worker threads, so tests (and settle) know when everything has stopped.
-struct WorkerGuard(Arc<AtomicUsize>);
-
-impl Drop for WorkerGuard {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
 pub struct App {
-    toolchain: Arc<Toolchain>,
-    tx: Sender<Msg>,
-    rx: Receiver<Msg>,
-    workers: Arc<AtomicUsize>,
-    /// Bumped on every open(); results from workers of an older library are dropped.
-    generation: u64,
-    library: Option<PathBuf>,
-    files: Vec<FileEntry>,
-    reports: HashMap<PathBuf, Report>,
+    session: Session,
     filter: String,
     filtering: bool,
     selected: usize,
     tab: usize,
     detail_scroll: u16,
-    status: String,
     notice: Option<String>,
     prompt: Option<Prompt>,
-    scan_cancel: Arc<AtomicBool>,
-    batch_cancel: Arc<AtomicBool>,
-    batch_running: bool,
-    batch_total: usize,
-    single_cancel: Arc<AtomicBool>,
     export_dir: PathBuf,
     pub quit: bool,
 }
 
 impl App {
     pub fn new(toolchain: Toolchain, start: Option<PathBuf>) -> Self {
-        let (tx, rx) = channel();
         let mut app = Self {
-            toolchain: Arc::new(toolchain),
-            tx,
-            rx,
-            workers: Arc::new(AtomicUsize::new(0)),
-            generation: 0,
-            library: None,
-            files: Vec::new(),
-            reports: HashMap::new(),
+            session: Session::new(toolchain),
             filter: String::new(),
             filtering: false,
             selected: 0,
             tab: 0,
             detail_scroll: 0,
-            status: "Ready".into(),
             notice: None,
             prompt: None,
-            scan_cancel: Arc::new(AtomicBool::new(false)),
-            batch_cancel: Arc::new(AtomicBool::new(false)),
-            batch_running: false,
-            batch_total: 0,
-            single_cancel: Arc::new(AtomicBool::new(false)),
             export_dir: std::env::current_dir().unwrap_or_else(|_| ".".into()),
             quit: false,
         };
+        let toolchain = app.session.toolchain();
         let missing: Vec<&str> = [
-            ("ffprobe", &app.toolchain.ffprobe),
-            ("ffmpeg", &app.toolchain.ffmpeg),
+            ("ffprobe", &toolchain.ffprobe),
+            ("ffmpeg", &toolchain.ffmpeg),
         ]
         .into_iter()
         .filter(|(_, path)| path.is_none())
@@ -143,247 +75,70 @@ impl App {
         app
     }
 
-    // ---------- queries (used by tests) ----------
-
-    pub fn files(&self) -> &[FileEntry] {
-        &self.files
-    }
-
-    pub fn state_of(&self, path: &Path) -> Option<FileState> {
-        self.files.iter().find(|f| f.path == path).map(|f| f.state)
-    }
-
-    pub fn notice(&self) -> Option<&str> {
-        self.notice.as_deref()
-    }
-
     pub fn set_export_dir(&mut self, dir: &Path) {
         self.export_dir = dir.to_path_buf();
     }
 
-    // ---------- workers ----------
-
-    fn spawn(&self, work: impl FnOnce() + Send + 'static) {
-        self.workers.fetch_add(1, Ordering::SeqCst);
-        let guard = WorkerGuard(Arc::clone(&self.workers));
-        thread::spawn(move || {
-            let _guard = guard;
-            work();
-        });
-    }
-
     /// Load a library (folder) or a single file, dropping everything from the previous one.
     pub fn open(&mut self, path: &Path) {
-        self.cancel_work();
-        self.generation += 1;
-        self.files.clear();
-        self.reports.clear();
+        self.session.open(path);
         self.selected = 0;
         self.detail_scroll = 0;
-        self.library = Some(path.to_path_buf());
-        self.status = "Scanning…".into();
-        self.scan_cancel = Arc::new(AtomicBool::new(false));
-        let (tx, generation, root, cancel) = (
-            self.tx.clone(),
-            self.generation,
-            path.to_path_buf(),
-            Arc::clone(&self.scan_cancel),
-        );
-        self.spawn(move || {
-            let mut batch = Vec::new();
-            for file in scan(&root) {
-                if cancel.load(Ordering::Relaxed) {
-                    return;
-                }
-                let size = std::fs::metadata(&file).ok().map(|m| m.len());
-                batch.push((file, size));
-                if batch.len() >= 200 {
-                    let _ = tx.send(Msg::Scanned(generation, std::mem::take(&mut batch)));
-                }
-            }
-            let _ = tx.send(Msg::Scanned(generation, batch));
-            let _ = tx.send(Msg::ScanDone(generation));
-        });
-    }
-
-    fn cancel_work(&mut self) {
-        self.scan_cancel.store(true, Ordering::Relaxed);
-        self.batch_cancel.store(true, Ordering::Relaxed);
-        self.single_cancel.store(true, Ordering::Relaxed);
-    }
-
-    fn analyze_selected(&mut self) {
-        if self.batch_running {
-            return; // the batch will reach it
-        }
-        let Some(entry) = self.selected_entry() else {
-            return;
-        };
-        if entry.state != FileState::Pending {
-            return;
-        }
-        let path = entry.path.clone();
-        self.single_cancel.store(true, Ordering::Relaxed); // stop the previous row's analysis
-        self.single_cancel = Arc::new(AtomicBool::new(false));
-        let (tx, generation, toolchain, cancel) = (
-            self.tx.clone(),
-            self.generation,
-            Arc::clone(&self.toolchain),
-            Arc::clone(&self.single_cancel),
-        );
-        self.set_state(&path, FileState::Analyzing);
-        self.spawn(move || {
-            analyze(&tx, generation, &toolchain, &cancel, path);
-        });
     }
 
     fn analyze_all(&mut self) {
-        if self.batch_running {
-            self.notice = Some("Already analyzing: Esc to cancel.".into());
-            return;
-        }
-        let todo: VecDeque<PathBuf> = self
-            .files
-            .iter()
-            .filter(|f| f.state == FileState::Pending)
-            .map(|f| f.path.clone())
-            .collect();
-        if todo.is_empty() {
-            self.notice = Some("Everything in this library is already analyzed.".into());
-            return;
-        }
-        self.batch_running = true;
-        self.batch_total = todo.len();
-        self.batch_cancel = Arc::new(AtomicBool::new(false));
-        let cores = thread::available_parallelism().map_or(2, usize::from);
-        let threads = cores.min(todo.len());
-        let queue = Arc::new(Mutex::new(todo));
-        let remaining = Arc::new(AtomicUsize::new(threads));
-        for _ in 0..threads {
-            let (tx, generation, toolchain) = (
-                self.tx.clone(),
-                self.generation,
-                Arc::clone(&self.toolchain),
-            );
-            let (queue, remaining, cancel) = (
-                Arc::clone(&queue),
-                Arc::clone(&remaining),
-                Arc::clone(&self.batch_cancel),
-            );
-            self.spawn(move || {
-                loop {
-                    let next = queue.lock().ok().and_then(|mut q| q.pop_front());
-                    let Some(path) = next else { break };
-                    if cancel.load(Ordering::Relaxed)
-                        || !analyze(&tx, generation, &toolchain, &cancel, path)
-                    {
-                        break;
-                    }
-                }
-                if remaining.fetch_sub(1, Ordering::SeqCst) == 1 {
-                    let _ = tx.send(Msg::BatchDone(generation, cancel.load(Ordering::Relaxed)));
-                }
-            });
+        match self.session.analyze_all() {
+            Ok(()) => {}
+            Err(AnalyzeError::Busy) => {
+                self.notice = Some("Already analyzing: Esc to cancel.".into())
+            }
+            Err(AnalyzeError::NothingPending) => {
+                self.notice = Some("Everything in this library is already analyzed.".into())
+            }
         }
     }
 
-    // ---------- messages ----------
-
-    /// Apply worker messages, waiting up to `wait` for the first one.
-    pub fn pump(&mut self, wait: Duration) {
-        let mut next = self.rx.recv_timeout(wait).ok();
-        while let Some(msg) = next {
-            self.apply(msg);
-            next = self.rx.try_recv().ok();
+    /// Apply the session's background results, and analyze the selected file if it's pending.
+    pub fn pump(&mut self) {
+        self.session.poll();
+        if let Some(path) = self.selected_entry().map(|e| e.path.clone()) {
+            self.session.focus(&path);
         }
-        self.analyze_selected();
     }
 
-    /// Process messages until every worker has stopped (or the timeout passes).
+    /// Pump until nothing runs in the background (or the timeout passes).
     pub fn settle(&mut self, timeout: Duration) {
         let deadline = Instant::now() + timeout;
         loop {
-            self.pump(Duration::from_millis(10));
-            if self.workers.load(Ordering::SeqCst) == 0 {
-                self.pump(Duration::ZERO);
-                if self.workers.load(Ordering::SeqCst) == 0 {
-                    return;
-                }
-            }
-            if Instant::now() >= deadline {
+            self.pump();
+            if !self.session.busy() || Instant::now() >= deadline {
                 return;
             }
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
-    fn apply(&mut self, msg: Msg) {
-        let current = |g: u64| g == self.generation;
-        match msg {
-            Msg::Scanned(g, entries) if current(g) => {
-                self.files
-                    .extend(entries.into_iter().map(|(path, size)| FileEntry {
-                        path,
-                        size,
-                        state: FileState::Pending,
-                    }));
-                self.status = format!("Scanning… {} so far", files(self.files.len()));
+    fn status_text(&self) -> String {
+        match self.session.status() {
+            Status::Ready => "Ready".into(),
+            Status::Scanning { found } => format!("Scanning… {} so far", files(found)),
+            Status::Scanned { files: 0 } => {
+                "No audio files here. Press d to open another folder.".into()
             }
-            Msg::ScanDone(g) if current(g) => {
-                self.status = if self.files.is_empty() {
-                    "No audio files here. Press d to open another folder.".into()
-                } else {
-                    match self.files.len() {
-                        1 => "1 file.".into(),
-                        n => format!("{}. Press r to analyze all of them.", files(n)),
-                    }
-                };
+            Status::Scanned { files: 1 } => "1 file.".into(),
+            Status::Scanned { files: n } => {
+                format!("{}. Press r to analyze all of them.", files(n))
             }
-            Msg::Started(g, path) if current(g) => self.set_state(&path, FileState::Analyzing),
-            Msg::Abandoned(g, path) if current(g) => self.set_state(&path, FileState::Pending),
-            Msg::Finished(g, path, report) if current(g) => {
-                let state = if report.problems.is_empty() {
-                    FileState::Analyzed
-                } else {
-                    FileState::Problem
-                };
-                self.set_state(&path, state);
-                self.reports.insert(path, *report);
-                if self.batch_running {
-                    let done = self
-                        .files
-                        .iter()
-                        .filter(|f| self.reports.contains_key(&f.path))
-                        .count();
-                    self.status = format!("Analyzing {done} of {}. Esc cancels.", self.batch_total);
-                }
+            Status::Analyzing {
+                cancelling: true, ..
+            } => "Cancelling…".into(),
+            Status::Analyzing { done, total, .. } => {
+                format!("Analyzing {done} of {total}. Esc cancels.")
             }
-            Msg::BatchDone(g, cancelled) if current(g) => {
-                self.batch_running = false;
-                // Files a cancelled worker never reached, or left mid-analysis, are pending again.
-                for file in &mut self.files {
-                    if file.state == FileState::Analyzing && !self.reports.contains_key(&file.path)
-                    {
-                        file.state = FileState::Pending;
-                    }
-                }
-                let done = self
-                    .files
-                    .iter()
-                    .filter(|f| self.reports.contains_key(&f.path))
-                    .count();
-                self.status = if cancelled {
-                    format!("Cancelled. {done} of {} analyzed.", files(self.files.len()))
-                } else {
-                    format!("Analyzed {}.", files(done))
-                };
+            Status::Cancelled { analyzed, files: n } => {
+                format!("Cancelled. {analyzed} of {} analyzed.", files(n))
             }
-            _ => {} // from an older library
-        }
-    }
-
-    fn set_state(&mut self, path: &Path, state: FileState) {
-        if let Some(file) = self.files.iter_mut().find(|f| f.path == path) {
-            file.state = state;
+            Status::Finished { analyzed } => format!("Analyzed {}.", files(analyzed)),
         }
     }
 
@@ -391,10 +146,11 @@ impl App {
 
     fn visible(&self) -> Vec<usize> {
         let needle = self.filter.to_lowercase();
-        (0..self.files.len())
+        let files = self.session.files();
+        (0..files.len())
             .filter(|&i| {
                 needle.is_empty()
-                    || self.files[i]
+                    || files[i]
                         .path
                         .file_name()
                         .is_some_and(|n| n.to_string_lossy().to_lowercase().contains(&needle))
@@ -403,7 +159,9 @@ impl App {
     }
 
     fn selected_entry(&self) -> Option<&FileEntry> {
-        self.visible().get(self.selected).map(|&i| &self.files[i])
+        self.visible()
+            .get(self.selected)
+            .map(|&i| &self.session.files()[i])
     }
 
     fn move_selection(&mut self, delta: isize) {
@@ -468,7 +226,7 @@ impl App {
         }
         match key.code {
             KeyCode::Char('q') => {
-                self.cancel_work();
+                self.session.cancel();
                 self.quit = true;
             }
             KeyCode::Char('o') => {
@@ -502,9 +260,8 @@ impl App {
                 if !self.filter.is_empty() {
                     self.filter.clear();
                     self.selected = 0;
-                } else if self.batch_running {
-                    self.batch_cancel.store(true, Ordering::Relaxed);
-                    self.status = "Cancelling…".into();
+                } else {
+                    self.session.cancel();
                 }
             }
             KeyCode::Up | KeyCode::Char('k') => self.move_selection(-1),
@@ -518,23 +275,10 @@ impl App {
     }
 
     fn export(&mut self) {
-        let reports: Vec<Report> = self
-            .files
-            .iter()
-            .filter_map(|f| self.reports.get(&f.path).cloned())
-            .collect();
-        if reports.is_empty() {
-            self.notice = Some("Nothing analyzed yet: press R first.".into());
-            return;
-        }
-        let name = format!(
-            "tunelens-report-{}.json",
-            chrono::Local::now().format("%Y%m%d-%H%M%S")
-        );
-        let target = self.export_dir.join(name);
-        self.notice = Some(match std::fs::write(&target, to_json_array(&reports)) {
-            Ok(()) => format!("Exported {} reports to {}", reports.len(), target.display()),
-            Err(e) => format!("Export failed: {e}"),
+        self.notice = Some(match self.session.export(&self.export_dir) {
+            Ok((target, count)) => format!("Exported {count} reports to {}", target.display()),
+            Err(ExportError::NothingAnalyzed) => "Nothing analyzed yet: press R first.".into(),
+            Err(ExportError::Io(e)) => format!("Export failed: {e}"),
         });
     }
 
@@ -558,7 +302,7 @@ impl App {
         self.draw_detail(frame, right);
         let status_line = match &self.notice {
             Some(notice) => Line::from(format!(" {notice}")).fg(theme::CAUTION),
-            None => Line::from(format!(" {}", self.status)).fg(theme::MUTE),
+            None => Line::from(format!(" {}", self.status_text())).fg(theme::MUTE),
         };
         frame.render_widget(status_line, status);
         let mut hints = vec![Span::from(" ")];
@@ -596,7 +340,7 @@ impl App {
 
     /// App name and library on the left; what the library needs, in colour, on the right.
     fn draw_title(&self, frame: &mut Frame, area: Rect) {
-        let library = self.library.as_ref().map_or_else(
+        let library = self.session.library().map_or_else(
             || "no library open".to_owned(),
             |p| f::clean(&p.display().to_string()),
         );
@@ -605,8 +349,8 @@ impl App {
             Span::styled(format!("   {library}"), Style::new().fg(theme::MUTE)),
         ]);
         let (mut clean, mut warned, mut problems, mut pending) = (0, 0, 0, 0);
-        for file in &self.files {
-            match self.reports.get(&file.path).map(|r| ui::worst(r).0) {
+        for file in self.session.files() {
+            match self.session.report(&file.path).map(|r| ui::worst(r).0) {
                 Some("!") => problems += 1,
                 Some("▲") => warned += 1,
                 Some(_) => clean += 1,
@@ -644,7 +388,7 @@ impl App {
         let mut title = vec![Span::from(" Library ").bold()];
         if self.filtering || !self.filter.is_empty() {
             title.push(Span::styled(
-                format!("{} of {}  ", visible.len(), self.files.len()),
+                format!("{} of {}  ", visible.len(), self.session.files().len()),
                 Style::new().fg(theme::MUTE),
             ));
             title.push(Span::styled(
@@ -653,7 +397,7 @@ impl App {
             ));
         } else {
             title.push(Span::styled(
-                format!("{} ", f::thousands(self.files.len() as u64)),
+                format!("{} ", f::thousands(self.session.files().len() as u64)),
                 Style::new().fg(theme::MUTE),
             ));
         }
@@ -661,8 +405,8 @@ impl App {
             .borders(Borders::RIGHT)
             .border_style(Style::new().fg(theme::RULE))
             .title(Line::from(title));
-        if self.files.is_empty() {
-            let hint = if self.library.is_some() {
+        if self.session.files().is_empty() {
+            let hint = if self.session.library().is_some() {
                 "No audio files here yet."
             } else {
                 "Press d to open a music folder, or o for a single file."
@@ -677,8 +421,8 @@ impl App {
             return;
         }
         let rows = visible.iter().map(|&i| {
-            let file = &self.files[i];
-            let report = self.reports.get(&file.path);
+            let file = &self.session.files()[i];
+            let report = self.session.report(&file.path);
             let (marker, color) = match (file.state, report) {
                 (FileState::Analyzing, _) => ("…", theme::SIGNAL),
                 (_, Some(report)) => ui::worst(report),
@@ -768,17 +512,17 @@ impl App {
         );
         let width = body.width;
         if self.tab == 5 {
-            let reports: Vec<&Report> = self
-                .files
+            let files = self.session.files();
+            let reports: Vec<&Report> = files
                 .iter()
-                .filter_map(|f| self.reports.get(&f.path))
+                .filter_map(|f| self.session.report(&f.path))
                 .collect();
-            let lines = ui::audit_lines(self.files.len(), &reports, width);
+            let lines = ui::audit_lines(files.len(), &reports, width);
             frame.render_widget(Paragraph::new(lines).scroll((self.detail_scroll, 0)), body);
             return;
         }
         let Some(entry) = self.selected_entry() else {
-            let hint = if self.files.is_empty() {
+            let hint = if self.session.files().is_empty() {
                 "Nothing open yet."
             } else {
                 "No file matches the filter."
@@ -786,7 +530,7 @@ impl App {
             frame.render_widget(Paragraph::new(hint).fg(theme::MUTE), body);
             return;
         };
-        let Some(report) = self.reports.get(&entry.path) else {
+        let Some(report) = self.session.report(&entry.path) else {
             let hint = if entry.state == FileState::Analyzing {
                 "Analyzing…"
             } else {
@@ -888,24 +632,6 @@ fn files(n: usize) -> String {
     )
 }
 
-/// One file through build_report(); false when cancelled.
-fn analyze(
-    tx: &Sender<Msg>,
-    generation: u64,
-    toolchain: &Toolchain,
-    cancel: &AtomicBool,
-    path: PathBuf,
-) -> bool {
-    let _ = tx.send(Msg::Started(generation, path.clone()));
-    let report = build_report(&path, toolchain, &Default::default(), Some(cancel));
-    if cancel.load(Ordering::Relaxed) {
-        let _ = tx.send(Msg::Abandoned(generation, path));
-        return false;
-    }
-    let _ = tx.send(Msg::Finished(generation, path, Box::new(report)));
-    true
-}
-
 fn centered(area: Rect, width: u16, height: u16) -> Rect {
     let width = width.min(area.width);
     Rect::new(
@@ -928,7 +654,7 @@ pub fn run(start: Option<PathBuf>) -> io::Result<()> {
                     app.handle_key(key);
                 }
             }
-            app.pump(Duration::ZERO);
+            app.pump();
         }
         Ok(())
     })();

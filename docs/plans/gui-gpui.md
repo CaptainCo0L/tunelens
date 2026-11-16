@@ -105,6 +105,15 @@ impl Session {
 - **Not a seam.** It has one front end, and "one adapter means a hypothetical seam", so the GUI calls it directly and there's no trait. It is still a **deep module**: deleting it would put all its concurrency logic into the GUI's views.
 - **Tests:** the race and cancel tests from `tests/app.rs` move here and drive `Session` directly instead of through key presses (*replace, don't layer*).
 
+**Built (phase 3)** in `crates/tunelens/src/session.rs`, and the TUI now runs on it. Differences from the sketch above:
+
+- `analyze_all() -> Result<(), AnalyzeError>` with `Busy` and `NothingPending`; `export(dir) -> Result<(PathBuf, usize), ExportError>` with `NothingAnalyzed` and `Io`.
+- `status() -> Status` is data (`Ready`, `Scanning { found }`, `Scanned { files }`, `Analyzing { done, total, cancelling }`, `Cancelled { analyzed, files }`, `Finished { analyzed }`); each front end picks the words.
+- Added `library()`, `toolchain()`, and `settle(timeout)` for callers without an event loop (tests, benchmarks).
+- `busy()` is exact: each worker's drop guard sends a final `Exited` message (even on panic), and `busy()` counts workers whose `Exited` hasn't been applied. When it turns false, every result has been applied.
+- Files queued in a batch show as `Analyzing` until their report arrives (`batch` reports completions only).
+- Tests: 7 at the interface, every guard mutation-checked. Two needed strengthening to catch a removed generation guard: the stale results must be left *unpolled* before reopening, or the cancelled workers simply never send them.
+
 ### New: `present`, front-end-neutral presentation
 
 It turns a `Report` into plain view data, with no ratatui or GPUI types:
@@ -179,7 +188,7 @@ GPUI's heavy, platform-specific build stays out of `cargo test -p tunelens` and 
 0. **Spike (throwaway):** a GPUI window on Windows with text, a 10,000-row `uniform_list`, a `canvas` meter, `prompt_for_paths`, and a minimal text input adapted from `examples/input.rs`. Answers: does it render, how much code is the input, how fast are incremental builds.
 1. **Workspace split.** Moves only, starting from `ui-redesign`; all 82 tests stay green. **Done:** the TUI, `main.rs`, `tests/app.rs` and the examples went to `tunelens-cli` (a lib `tunelens_cli` plus the `tunelens` binary, until phase 5); engine tests and the fixture recipes to `crates/tunelens/tests/`; `tests/golden/` and the generated fixtures stay at the root, reached via `CARGO_MANIFEST_DIR/../..`.
 2. **`batch`**, test-first. **Done:** three tests at its interface, each mutation-checked.
-3. **`Session`**, extracted from `app.rs`, with the race and cancel tests moved to its interface.
+3. **`Session`**, extracted from `app.rs`, with the race and cancel tests moved to its interface. **Done.**
 4. **`present`**, test-first, seeded from the redesign.
 5. **CLI commands** (`inspect`, `audit`, `--json`, `--fail-on`); **delete the ratatui UI** and its dependencies (ratatui, crossterm), and remove the screenshot example.
 6. **GPUI app, slice by slice:**

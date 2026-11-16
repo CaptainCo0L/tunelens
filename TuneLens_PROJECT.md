@@ -270,13 +270,15 @@ A Cargo workspace. The engine crate has no UI dependencies; each front end is it
 ```text
 crates/tunelens-cli/   binary `tunelens`
 ├── src/main.rs        CLI: `tunelens [PATH]`, `tunelens --json PATH...`
-├── src/app.rs         ratatui App: state, keys, worker threads, drawing
+├── src/app.rs         ratatui App: view state, keys, drawing; runs on Session
 ├── src/ui/            Report panes as rows of text; renders only
 │   └── format.rs        value formatting; strips control characters
 ├── tests/app.rs       UI smoke tests (shares the engine's fixture recipes)
 └── examples/          batch_bench, screenshot
 crates/tunelens/src/   the engine (library crate `tunelens`)
-├── report.rs          Report + build_report()  ← the UI's one entry point
+├── session.rs         Session: a library analyzed in the background  ← front ends' entry point
+├── batch.rs           analyze_all(): many files on every core
+├── report.rs          Report + build_report()  ← one file, end to end
 ├── library.rs         scan()
 ├── toolchain.rs       Toolchain: locate tools, versions, run with timeout
 ├── inspection/        inspect(): path → Inspection
@@ -289,7 +291,7 @@ crates/tunelens/src/   the engine (library crate `tunelens`)
 └── export.rs          strict JSON
 crates/tunelens/tests/
 ├── common/mod.rs      fixture recipes (FFmpeg lavfi), built on first use
-└── measure.rs · inspect.rs · assess.rs · report.rs · toolchain.rs
+└── measure.rs · inspect.rs · assess.rs · report.rs · batch.rs · session.rs · toolchain.rs
 tests/
 ├── golden/            the Python v0.2 reports: the reference
 └── fixtures/generated/  built fixtures (gitignored), shared by every crate's tests
@@ -299,6 +301,8 @@ tests/
 
 | Module | Interface | Hides | Tested through |
 |---|---|---|---|
+| `session` | `Session::new`, `open`, `focus`, `analyze_all`, `cancel`, `export`, `poll`, `files`, `report`, `status`, `busy` | Scan and analysis threads, the library generation guard, one batch at a time, file states, dropping stale results | Fixture libraries, driven like a front end |
+| `batch` | `analyze_all(paths, toolchain, workers, cancel, on_report)` | Worker threads, the shared queue, cancel mid-file | Fixtures: each path once, cancel, equal to `build_report()` |
 | `report` | `build_report(path, toolchain, settings, cancel: Option<&AtomicBool>) -> Report` | Ordering of inspect → decode → measure → assess; turning each stage's failure into a problem while later stages still run | Fixture files, end to end, and against `tests/golden/` |
 | `library` | `scan(root) -> impl Iterator<Item = PathBuf>`, lazy | Recursion, extension filter, unreadable entries, symlink loops | Untested by agreement (low risk) |
 | `toolchain` | `Toolchain::detect()`; `.versions()`; `.run(exe, args, timeout) -> ToolResult` | PATH lookup, Windows `.exe`, argument arrays (never a shell), timeout + kill, stderr capture | Real tools; tests skip when absent |

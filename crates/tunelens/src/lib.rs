@@ -10,4 +10,5 @@ pub mod library;
 pub mod measurement;
 pub mod model;
 pub mod report;
+pub mod session;
 pub mod toolchain;
