@@ -1,6 +1,7 @@
 """FFprobe: container and stream properties, plus artwork dimensions."""
 
 import json
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from tunelens.model import Artwork, AudioProperties, Problem
@@ -15,6 +16,14 @@ _LOSSY = {"mp3", "mp2", "aac", "vorbis", "opus", "ac3", "eac3", "wmav1", "wmav2"
 _CONTAINERS = {"mov,mp4,m4a,3gp,3g2,mj2": "mp4", "matroska,webm": "matroska"}
 
 _PICTURE_MIME = {"mjpeg": "image/jpeg", "png": "image/png", "bmp": "image/bmp", "gif": "image/gif"}
+
+
+@dataclass
+class Probe:
+    audio: AudioProperties = field(default_factory=AudioProperties)
+    artwork: list[Artwork] = field(default_factory=list)
+    tags: dict[str, str] = field(default_factory=dict)  # container-level, keys lowercased
+    problems: list[Problem] = field(default_factory=list)
 
 
 def _int(v) -> int | None:
@@ -50,11 +59,9 @@ def _picture_type(stream: dict) -> str | None:
     )  # "Cover (front)" → cover_front
 
 
-def probe(
-    path: Path, toolchain: Toolchain, size_bytes: int
-) -> tuple[AudioProperties, list[Artwork], list[Problem]]:
+def probe(path: Path, toolchain: Toolchain, size_bytes: int) -> Probe:
     if not toolchain.ffprobe:
-        return AudioProperties(), [], [Problem("toolchain", "ffprobe not found on PATH")]
+        return Probe(problems=[Problem("toolchain", "ffprobe not found on PATH")])
 
     result = toolchain.run(
         toolchain.ffprobe,
@@ -63,7 +70,7 @@ def probe(
     )
     if not result.ok:
         problem = Problem("inspect", "ffprobe could not read the file", result.stderr_tail())
-        return AudioProperties(), [], [problem]
+        return Probe(problems=[problem])
 
     data = json.loads(result.stdout)
     fmt = data.get("format", {})
@@ -80,7 +87,7 @@ def probe(
         for s in pictures
     ]
     if not audio_streams:
-        return AudioProperties(), artwork, [Problem("inspect", "No audio stream in the file")]
+        return Probe(artwork=artwork, problems=[Problem("inspect", "No audio stream in the file")])
 
     a = audio_streams[0]
     codec = a.get("codec_name")
@@ -108,4 +115,4 @@ def probe(
         encoder=tags.get("encoder"),
         audio_stream_count=len(audio_streams),
     )
-    return audio, artwork, []
+    return Probe(audio, artwork, tags)

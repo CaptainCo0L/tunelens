@@ -8,7 +8,7 @@
 - **Primary language:** Python 3.12+
 - **Target platforms:** Linux, Windows, macOS
 - **Interface:** Keyboard-driven terminal application
-- **Status:** v0.1 in progress. Core engine and TUI built test-first (50 tests).
+- **Status:** v0.1 in progress. Core engine and TUI built test-first (73 tests).
 
 Companion documents:
 
@@ -70,6 +70,8 @@ FFmpeg and FFprobe run as subprocesses rather than in-process bindings, so that 
 ## 4. Supported Audio Formats
 
 Initial targets: MP3, FLAC, WAV, AIFF/AIF, M4A (AAC and ALAC), raw AAC (ADTS), Ogg Vorbis, Opus, WavPack, Monkey's Audio (APE).
+
+Tags are read through one Mutagen parse with explicit key maps (ID3 frames, MP4 atoms, Vorbis/APEv2 names), not Mutagen's "easy" views, which exist for ID3 only in MP3. If Mutagen finds no tags at all, FFprobe's tags are used (this covers RIFF INFO chunks in WAV, the format FFmpeg itself writes and Mutagen cannot read).
 
 Support is **capability-based**. FFprobe decides the container from file content. The extension is only used to decide which files a scan picks up. If a tool can't parse a file, the report records a problem and the app carries on.
 
@@ -389,7 +391,8 @@ Changing a field's meaning or removing it bumps the `schema_version` major. Addi
 - [x] `report.build_report()`, JSON export, and `tunelens --json PATH` CLI.
 - [x] Textual UI: library table, all six tabs, filter, batch analyze with cancel, export.
 - [x] Problems surfaced for every failure path in the fixture set.
-- [ ] Fixtures for M4A, Ogg Vorbis, Opus, WavPack, APE, AIFF (only MP3/FLAC/WAV so far).
+- [x] Fixtures for M4A (AAC, ALAC), raw AAC, Ogg Vorbis, Opus, WavPack, AIFF, tagged WAV.
+- [ ] APE fixture: FFmpeg can decode Monkey's Audio but has no encoder; needs a real `.ape` file or the `mac` tool.
 - [ ] Reconcile FFprobe vs Mutagen duration disagreements (ADR 0002).
 - [ ] Mid-file cancellation test (currently only pre-cancelled is tested).
 

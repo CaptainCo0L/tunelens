@@ -30,6 +30,22 @@ _EXTENSION_CONTAINERS = {
 }
 
 
+# FFprobe's normalised tag names → TuneLens common keys.
+_FFPROBE_KEYS = {
+    "title": "title",
+    "artist": "artist",
+    "album": "album",
+    "album_artist": "albumartist",
+    "genre": "genre",
+    "date": "date",
+    "track": "tracknumber",
+    "disc": "discnumber",
+    "composer": "composer",
+    "publisher": "organization",
+    "copyright": "copyright",
+}
+
+
 def inspect(path: Path | str, toolchain: Toolchain) -> Inspection:
     path = Path(path)
     try:
@@ -42,9 +58,18 @@ def inspect(path: Path | str, toolchain: Toolchain) -> Inspection:
             [Problem("inspect", "File cannot be read", str(e))],
         )
 
-    audio, artwork, problems = probe(path, toolchain, size)
+    probed = probe(path, toolchain, size)
+    audio, problems = probed.audio, probed.problems
     common, raw, bitrate_mode, tag_problems = read_tags(path, audio.container)
     problems += tag_problems
+    if not common and not raw and probed.tags:
+        # Mutagen found nothing, but FFprobe reads more tag forms (e.g. RIFF INFO in WAV).
+        common = {
+            ours: probed.tags[theirs]
+            for theirs, ours in _FFPROBE_KEYS.items()
+            if probed.tags.get(theirs)
+        }
+        raw = {f"ffprobe:{k}": [v] for k, v in probed.tags.items()}
     if bitrate_mode and audio.bitrate_mode is None:
         audio = replace(audio, bitrate_mode=bitrate_mode)
 
@@ -55,6 +80,6 @@ def inspect(path: Path | str, toolchain: Toolchain) -> Inspection:
     return Inspection(
         FileInfo(str(path), path.name, size, mismatch),
         audio,
-        Tags(common, raw, artwork),
+        Tags(common, raw, probed.artwork),
         problems,
     )

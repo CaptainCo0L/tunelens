@@ -5,11 +5,11 @@ from pathlib import Path
 import mutagen
 from mutagen.aac import AAC
 from mutagen.aiff import AIFF
-from mutagen.easymp4 import EasyMP4
 from mutagen.flac import FLAC
+from mutagen.id3 import ID3
 from mutagen.monkeysaudio import MonkeysAudio
-from mutagen.mp3 import MP3, BitrateMode, EasyMP3
-from mutagen.mp4 import MP4
+from mutagen.mp3 import MP3, BitrateMode
+from mutagen.mp4 import MP4, MP4Tags
 from mutagen.oggflac import OggFLAC
 from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
@@ -18,61 +18,92 @@ from mutagen.wavpack import WavPack
 
 from tunelens.model import Problem
 
-# Normalised ("easy") keys that TuneLens shows as common tags.
-COMMON_KEYS = (
-    "title",
-    "artist",
-    "album",
-    "albumartist",
-    "genre",
-    "date",
-    "tracknumber",
-    "discnumber",
-    "composer",
-    "conductor",
-    "organization",
-    "copyright",
-)
 MAX_TAG_CHARS = 10_000  # bound memory on malformed or hostile tags
+
+# Common tag → where each tag family stores it. Vorbis comments and APEv2 use the
+# common key itself (case-insensitively). Mutagen's "easy" views are not used: they
+# exist for ID3 only in MP3 files, so ID3 inside AIFF and WAV came back empty.
+ID3_FRAMES = {
+    "title": "TIT2",
+    "artist": "TPE1",
+    "album": "TALB",
+    "albumartist": "TPE2",
+    "genre": "TCON",
+    "date": "TDRC",
+    "tracknumber": "TRCK",
+    "discnumber": "TPOS",
+    "composer": "TCOM",
+    "conductor": "TPE3",
+    "organization": "TPUB",
+    "copyright": "TCOP",
+}
+MP4_ATOMS = {
+    "title": "©nam",
+    "artist": "©ART",
+    "album": "©alb",
+    "albumartist": "aART",
+    "genre": "©gen",
+    "date": "©day",
+    "tracknumber": "trkn",
+    "discnumber": "disk",
+    "composer": "©wrt",
+    "copyright": "cprt",
+}
+COMMON_KEYS = tuple(ID3_FRAMES)
+
+# Mutagen.File() scores candidate parsers partly by extension, so an MP3 named .flac
+# is handed to the FLAC parser and fails. When FFprobe has detected the container,
+# offer Mutagen only the parsers for it.
+_PARSERS: dict[str, list] = {
+    "mp3": [MP3],
+    "flac": [FLAC],
+    "mp4": [MP4],
+    "ogg": [OggVorbis, OggOpus, OggFLAC],
+    "wav": [WAVE],
+    "aiff": [AIFF],
+    "aac": [AAC],
+    "wv": [WavPack],
+    "ape": [MonkeysAudio],
+}
 
 
 def _text(value) -> str:
     if isinstance(value, bytes):
         return f"<binary, {len(value)} bytes>"
+    if isinstance(value, tuple):  # MP4 track/disc numbers: (number, total)
+        number, total = value
+        return f"{number}/{total}" if total else str(number)
     return str(value)[:MAX_TAG_CHARS]
 
 
+def _values(value) -> list:
+    if hasattr(value, "data"):  # ID3 APIC and other binary frames
+        return [value.data]
+    if hasattr(value, "text"):  # ID3 text frames
+        return list(value.text)
+    if isinstance(value, list):
+        return value
+    return [value]
+
+
 def _raw(tags) -> dict[str, list[str]]:
-    out: dict[str, list[str]] = {}
     # .keys() is required: Mutagen's VComment is a list of (key, value) pairs.
-    for key in tags.keys():  # noqa: SIM118
-        value = tags[key]
-        if hasattr(value, "data"):  # ID3 APIC and other binary frames
-            values = [value.data]
-        elif hasattr(value, "text"):  # ID3 text frames
-            values = list(value.text)
-        elif isinstance(value, list):
-            values = value
-        else:
-            values = [value]
-        out[str(key)] = [_text(v) for v in values]
-    return out
+    return {str(key): [_text(v) for v in _values(tags[key])] for key in tags.keys()}  # noqa: SIM118
 
 
-# Mutagen.File() scores candidate parsers partly by extension, so an MP3 named .flac
-# is handed to the FLAC parser and fails. When FFprobe has detected the container,
-# offer Mutagen only the parsers for it: (full parsers, easy parsers).
-_PARSERS: dict[str, tuple[list, list]] = {
-    "mp3": ([MP3], [EasyMP3]),
-    "flac": ([FLAC], [FLAC]),
-    "mp4": ([MP4], [EasyMP4]),
-    "ogg": ([OggVorbis, OggOpus, OggFLAC], [OggVorbis, OggOpus, OggFLAC]),
-    "wav": ([WAVE], [WAVE]),
-    "aiff": ([AIFF], [AIFF]),
-    "aac": ([AAC], [AAC]),
-    "wv": ([WavPack], [WavPack]),
-    "ape": ([MonkeysAudio], [MonkeysAudio]),
-}
+def _common(tags) -> dict[str, str]:
+    if isinstance(tags, ID3):
+        lookup = {key: tags.get(frame) for key, frame in ID3_FRAMES.items()}
+    elif isinstance(tags, MP4Tags):
+        lookup = {key: tags.get(atom) for key, atom in MP4_ATOMS.items()}
+    else:  # Vorbis comments, APEv2: keyed by name, case-insensitive
+        lookup = {key: tags.get(key) for key in COMMON_KEYS}
+    common = {}
+    for key, value in lookup.items():
+        texts = [_text(v) for v in _values(value)] if value is not None else []
+        if any(texts):
+            common[key] = "; ".join(t for t in texts if t)
+    return common
 
 
 def _bitrate_mode(info) -> str | None:
@@ -86,25 +117,13 @@ def read_tags(
     path: Path, container: str | None
 ) -> tuple[dict[str, str], dict[str, list[str]], str | None, list[Problem]]:
     """Returns (common tags, raw tags, bitrate mode, problems)."""
-    full_parsers, easy_parsers = _PARSERS.get(container or "", (None, None))
     try:
-        full = mutagen.File(path, options=full_parsers)
-        easy = mutagen.File(path, options=easy_parsers, easy=easy_parsers is None)
+        parsed = mutagen.File(path, options=_PARSERS.get(container or ""))
     except Exception as e:  # Mutagen raises many types for malformed files
-        return (
-            {},
-            {},
-            None,
-            [Problem("inspect", "Tags could not be parsed", f"{type(e).__name__}: {e}")],
-        )
-    if full is None:
+        problem = Problem("inspect", "Tags could not be parsed", f"{type(e).__name__}: {e}")
+        return {}, {}, None, [problem]
+    if parsed is None:
         return {}, {}, None, [Problem("inspect", "Tag format not recognised")]
-
-    raw = _raw(full.tags) if full.tags else {}
-    common: dict[str, str] = {}
-    if easy is not None and easy.tags:
-        for key in COMMON_KEYS:
-            values = easy.tags.get(key)
-            if values:
-                common[key] = "; ".join(_text(v) for v in values)
-    return common, raw, _bitrate_mode(full.info), []
+    if not parsed.tags:
+        return {}, {}, _bitrate_mode(parsed.info), []
+    return _common(parsed.tags), _raw(parsed.tags), _bitrate_mode(parsed.info), []

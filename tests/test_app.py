@@ -24,7 +24,7 @@ async def test_analyzing_a_library_marks_every_file_and_flags_the_broken_ones(fi
         await pilot.pause()
         await app.workers.wait_for_complete()
         await pilot.pause()
-        assert len(app.files) == 9
+        assert len(app.files) == 17
         assert set(app.reports) == set(app.files)
         assert app.state[fixtures / "garbage.mp3"] == "problem"
         assert app.state[fixtures / "tone.flac"] == "analyzed"

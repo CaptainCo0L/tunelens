@@ -10,6 +10,17 @@ GENERATED = Path(__file__).parent / "fixtures" / "generated"
 HAVE_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 
 SINE = "sine=frequency=1000:sample_rate=48000:duration=2"
+HALF_SINE = "aevalsrc=0.5*sin(2*PI*1000*t)|0.5*sin(2*PI*1000*t):s=48000:d=2"
+FORMATS = {
+    "aac.m4a": ["-c:a", "aac", "-b:a", "256k"],
+    "alac.m4a": ["-c:a", "alac", "-sample_fmt", "s16p"],
+    "adts.aac": ["-c:a", "aac", "-b:a", "256k"],
+    "vorbis.ogg": ["-c:a", "libvorbis", "-q:a", "6"],
+    "tone.opus": ["-c:a", "libopus", "-b:a", "128k"],
+    "tone.wv": ["-c:a", "wavpack", "-sample_fmt", "s16p"],
+    "tone.aiff": ["-c:a", "pcm_s16be", "-write_id3v2", "1"],
+    "tagged.wav": ["-c:a", "pcm_s16le", "-write_id3v2", "1"],
+}
 TAGS = [
     "-metadata",
     "title=Test Tone",
@@ -107,6 +118,9 @@ def _build(d: Path) -> None:
         "pcm_s16le",
         str(d / "silence.wav"),
     )
+    # One half-scale stereo tone per remaining target format (APE is decode-only in FFmpeg).
+    for name, codec_args in FORMATS.items():
+        _ffmpeg("-f", "lavfi", "-i", HALF_SINE, *TAGS, *codec_args, str(d / name))
     # Valid headers, damaged frames: probes fine, FFmpeg conceals errors and still exits 0.
     damaged = bytearray((d / "tone.flac").read_bytes())
     third = len(damaged) // 3
