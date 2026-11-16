@@ -22,6 +22,33 @@ The analysis engine doesn't change. `build_report()`, `scan()` and the export ar
 - **GPUI has no text-input widget.** `examples/input.rs` shows how to build one on `EntityInputHandler`. The library filter needs one.
 - WSL (Kali) is available for Linux. The repo has no remote.
 
+## Phase 0 results (spike, 2026-11-16, Windows)
+
+The spike was a throwaway GPUI window with a toolbar, a filter input, a 10,000-row `uniform_list`, three `canvas` meters and a native folder dialog. All of it worked:
+
+| Question | Answer |
+|---|---|
+| Does a window open and render? | **Yes**: text, the list, and the canvas meters with teal/amber/red zones and a 0 dBFS hairline, all GPU-drawn. |
+| Does the text input work? | **Yes**: real keystrokes filtered 10,000 rows live ("0042" → 11 rows). It's **~600 lines**, taken verbatim from GPUI's `examples/input.rs` (Apache-2.0); it goes into `tunelens-gui` as its own module, with attribution. |
+| Native folder dialog? | **Yes**: `prompt_for_paths` opens the Windows "Select Folder" dialog with our button label; cancelling comes back through the async task. |
+| Build times | First debug build 5 m 18 s; **incremental 7 s**; release about 3 m 40 s. |
+| Binary size | Debug 469 MB (debug info); **release 33 MB**. |
+| Release build | **Fails out of the box**: GPUI's build script precompiles Windows shaders with `fxc.exe` from the Windows SDK, which isn't installed. Works with the profile override below. |
+
+**Release builds without the Windows SDK.** In release mode GPUI precompiles HLSL shaders with `fxc.exe`; in debug it compiles them at runtime. Until the SDK is installed (or `GPUI_FXC_PATH` points at an `fxc.exe`), the workspace takes the runtime path in release too:
+
+```toml
+# Without the Windows SDK's fxc.exe, take GPUI's runtime-shader path in release builds.
+[profile.release.build-override]
+debug-assertions = true
+[profile.release.package.gpui]
+debug-assertions = true
+```
+
+The spike's release build ran correctly with it. A packaged release should use precompiled shaders (the Windows SDK, which CI runners have) and drop this override.
+
+Also noted: GPUI leaves the window title empty unless one is set (`WindowOptions::titlebar`).
+
 ## The modules
 
 ### Unchanged
