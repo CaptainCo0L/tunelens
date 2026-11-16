@@ -1,0 +1,106 @@
+import pytest
+
+from tunelens.inspection import inspect
+from tunelens.toolchain import Toolchain
+
+pytestmark = pytest.mark.ffmpeg
+
+
+@pytest.fixture(scope="module")
+def toolchain():
+    return Toolchain.detect()
+
+
+def test_flac_stream_properties_come_from_the_file(fixtures, toolchain):
+    audio = inspect(fixtures / "tone.flac", toolchain).audio
+    assert audio.container == "flac"
+    assert audio.codec == "flac"
+    assert audio.lossless is True
+    assert audio.sample_rate_hz == 48_000
+    assert audio.bit_depth == 24
+    assert audio.channels == 2
+    assert audio.channel_layout == "stereo"
+    assert audio.duration_seconds == pytest.approx(2.0, abs=0.01)
+
+
+def test_mp3_has_no_bit_depth_because_lossy_codecs_have_none(fixtures, toolchain):
+    audio = inspect(fixtures / "tone.mp3", toolchain).audio
+    assert audio.lossless is False
+    assert audio.bit_depth is None
+    assert audio.sample_format == "fltp"
+
+
+def test_mp3_reports_stream_bitrate_and_cbr_mode(fixtures, toolchain):
+    audio = inspect(fixtures / "tone.mp3", toolchain).audio
+    assert audio.stream_bitrate_bps == 192_000
+    assert audio.bitrate_mode == "CBR"
+
+
+def test_flac_has_container_bitrate_from_size_and_duration(fixtures, toolchain):
+    result = inspect(fixtures / "tone.flac", toolchain)
+    assert result.audio.stream_bitrate_bps is None
+    expected = result.file.size_bytes * 8 / 2.0
+    assert result.audio.container_bitrate_bps == pytest.approx(expected, rel=0.01)
+
+
+def test_common_tags_are_normalised_across_formats(fixtures, toolchain):
+    for name in ("tone.flac", "tone.mp3"):
+        common = inspect(fixtures / name, toolchain).tags.common
+        assert common["title"] == "Test Tone", name
+        assert common["artist"] == "TuneLens", name
+        assert common["album"] == "Fixtures", name
+
+
+def test_raw_tags_keep_the_format_specific_frame_names(fixtures, toolchain):
+    raw = inspect(fixtures / "tone.mp3", toolchain).tags.raw
+    assert raw["TIT2"] == ["Test Tone"]
+
+
+def test_mp3_renamed_to_flac_is_detected_as_mp3_with_extension_mismatch(fixtures, toolchain):
+    result = inspect(fixtures / "mp3_in_disguise.flac", toolchain)
+    assert result.audio.container == "mp3"
+    assert result.file.extension_mismatch is True
+
+
+def test_matching_extension_is_not_a_mismatch(fixtures, toolchain):
+    assert inspect(fixtures / "tone.flac", toolchain).file.extension_mismatch is False
+
+
+def test_attached_cover_art_is_artwork_not_an_audio_stream(fixtures, toolchain):
+    result = inspect(fixtures / "with_art.mp3", toolchain)
+    assert result.audio.audio_stream_count == 1
+    assert result.audio.codec == "mp3"
+    [art] = result.tags.artwork
+    assert (art.mime, art.width, art.height) == ("image/png", 64, 48)
+
+
+def test_binary_tag_frames_are_summarised_not_dumped(fixtures, toolchain):
+    raw = inspect(fixtures / "with_art.mp3", toolchain).tags.raw
+    [apic] = [v for k, v in raw.items() if k.startswith("APIC")]
+    assert apic[0].startswith("<binary, ")
+
+
+def test_non_audio_file_becomes_a_problem_not_an_exception(fixtures, toolchain):
+    result = inspect(fixtures / "garbage.mp3", toolchain)
+    assert result.audio.codec is None
+    [probe_problem] = [p for p in result.problems if p.message.startswith("ffprobe")]
+    assert probe_problem.message == "ffprobe could not read the file"
+    assert probe_problem.detail  # FFprobe's own stderr explains why
+
+
+def test_missing_file_becomes_a_problem(tmp_path, toolchain):
+    result = inspect(tmp_path / "nope.flac", toolchain)
+    assert result.file.size_bytes is None
+    assert [p.message for p in result.problems] == ["File cannot be read"]
+
+
+def test_missing_ffprobe_still_returns_tags_and_a_toolchain_problem(fixtures):
+    result = inspect(fixtures / "tone.flac", Toolchain(ffprobe=None, ffmpeg=None))
+    assert result.tags.common["title"] == "Test Tone"
+    assert [p.stage for p in result.problems] == ["toolchain"]
+
+
+def test_tags_are_read_by_detected_container_not_by_extension(fixtures, toolchain):
+    result = inspect(fixtures / "mp3_in_disguise.flac", toolchain)
+    assert result.tags.common["title"] == "Test Tone"
+    assert result.problems == []
