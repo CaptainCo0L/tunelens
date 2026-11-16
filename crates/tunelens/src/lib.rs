@@ -2,6 +2,7 @@
 //! what it may indicate, and what cannot be known from the file alone.
 
 pub mod assessment;
+pub mod batch;
 pub mod decoding;
 pub mod export;
 pub mod inspection;

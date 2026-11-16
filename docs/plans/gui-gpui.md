@@ -58,16 +58,19 @@ Also noted: GPUI leaves the window title empty unless one is set (`WindowOptions
 ### New: `batch`, analyze many files on every core
 
 ```rust
-/// Analyze `paths` on up to `workers` threads, calling `on_report` as each finishes
-/// (in completion order). Returns early, leaving the rest unanalyzed, when `cancel` is set.
+/// Analyze `paths` on up to `workers` threads (0: one per core), calling `on_report` on the
+/// calling thread as each finishes (completion order). Blocks; when `cancel` is set, files not
+/// started are skipped and files under way stop mid-file, and neither is reported.
 pub fn analyze_all(
     paths: Vec<PathBuf>,
-    toolchain: &Arc<Toolchain>,
+    toolchain: &Toolchain,
     workers: usize,
-    cancel: &Arc<AtomicBool>,
-    on_report: impl FnMut(PathBuf, Report) + Send,
+    cancel: &AtomicBool,
+    on_report: impl FnMut(PathBuf, Report),
 );
 ```
+
+**Built (phase 2)** with `std::thread::scope`, which made the interface smaller than first drafted: plain borrows instead of `&Arc<…>`, and `on_report` runs on the caller's thread, so it needn't be `Send`. `Session` runs it on its own thread.
 
 - **Hides:** the work queue, thread spawning, cancel propagation into `build_report()` (it stops mid-file), and the core count when `workers` is 0.
 - **Two callers:** `Session` (GUI) and `tunelens audit` (CLI). That's leverage, and the CLI's speed-up comes for free.
@@ -175,7 +178,7 @@ GPUI's heavy, platform-specific build stays out of `cargo test -p tunelens` and 
 
 0. **Spike (throwaway):** a GPUI window on Windows with text, a 10,000-row `uniform_list`, a `canvas` meter, `prompt_for_paths`, and a minimal text input adapted from `examples/input.rs`. Answers: does it render, how much code is the input, how fast are incremental builds.
 1. **Workspace split.** Moves only, starting from `ui-redesign`; all 82 tests stay green. **Done:** the TUI, `main.rs`, `tests/app.rs` and the examples went to `tunelens-cli` (a lib `tunelens_cli` plus the `tunelens` binary, until phase 5); engine tests and the fixture recipes to `crates/tunelens/tests/`; `tests/golden/` and the generated fixtures stay at the root, reached via `CARGO_MANIFEST_DIR/../..`.
-2. **`batch`**, test-first.
+2. **`batch`**, test-first. **Done:** three tests at its interface, each mutation-checked.
 3. **`Session`**, extracted from `app.rs`, with the race and cancel tests moved to its interface.
 4. **`present`**, test-first, seeded from the redesign.
 5. **CLI commands** (`inspect`, `audit`, `--json`, `--fail-on`); **delete the ratatui UI** and its dependencies (ratatui, crossterm), and remove the screenshot example.
