@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, FontWeight, ScrollStrategy, SharedString,
-    UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
+    App, Context, Div, Entity, ExternalPaths, FocusHandle, Focusable, FontWeight,
+    PathPromptOptions, ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window,
+    div, prelude::*, px, uniform_list,
 };
 use tunelens::present::{self, Verdict, format as f};
-use tunelens::session::{FileState, Session, Status};
+use tunelens::session::{AnalyzeError, FileState, Session, Status};
 use tunelens::toolchain::Toolchain;
 
 use crate::report_view;
@@ -185,7 +186,43 @@ impl Workspace {
         }
     }
 
-    fn top_bar(&self, theme: &Theme) -> impl IntoElement {
+    /// Ask for a folder (or a file) with the system's dialog, then open it.
+    fn open_dialog(&mut self, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let answer = cx.prompt_for_paths(PathPromptOptions {
+            files: !folder,
+            directories: folder,
+            multiple: false,
+            prompt: Some("Open".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = answer.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                this.update_in(cx, |this, window, cx| this.open(&path, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn analyze_all(&mut self, cx: &mut Context<Self>) {
+        self.notice = match self.session.analyze_all() {
+            Ok(()) => None,
+            Err(AnalyzeError::Busy) => Some("Already analyzing.".into()),
+            Err(AnalyzeError::NothingPending) => {
+                Some("Everything in this library is already analyzed.".into())
+            }
+        };
+        self.poll_while_busy(cx);
+        cx.notify();
+    }
+
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.session.cancel();
+        cx.notify();
+    }
+
+    fn top_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let library = self.session.library().map_or_else(
             || "No library open".to_owned(),
             |p| f::clean(&p.display().to_string()),
@@ -232,6 +269,26 @@ impl Workspace {
             .children(count(clean, "clean", theme.signal))
             .children(count(warned, "with warnings", theme.caution))
             .children(count(problems, "with problems", theme.over))
+            .child(div().w(px(8.)))
+            .child(
+                button("Open folder", "Open folder…", theme, false).on_click(
+                    cx.listener(|this, _, window, cx| this.open_dialog(true, window, cx)),
+                ),
+            )
+            .child(
+                button("Open file", "Open file…", theme, false).on_click(
+                    cx.listener(|this, _, window, cx| this.open_dialog(false, window, cx)),
+                ),
+            )
+            .child(
+                if matches!(self.session.status(), Status::Analyzing { .. }) {
+                    button("Cancel", "Cancel", theme, false)
+                        .on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))
+                } else {
+                    button("Analyze all", "Analyze all", theme, true)
+                        .on_click(cx.listener(|this, _, _, cx| this.analyze_all(cx)))
+                },
+            )
     }
 
     fn library_panel(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -284,6 +341,7 @@ impl Workspace {
                         let row = &rows[n];
                         let index = row.index;
                         let name = row.name.clone();
+                        let marked = format!("marker {} {}", row.marker, row.name);
                         div()
                             .id(("file", index))
                             .debug_selector(move || format!("file {name}"))
@@ -299,6 +357,7 @@ impl Workspace {
                             .on_click(cx.listener(move |this, _, _, cx| this.select(index, cx)))
                             .child(
                                 div()
+                                    .debug_selector(move || marked)
                                     .w(px(14.))
                                     .text_color(row.marker_color)
                                     .font_weight(FontWeight::BOLD)
@@ -471,6 +530,26 @@ impl Workspace {
     }
 }
 
+/// A toolbar button; `primary` is the one main action, in the signal colour.
+fn button(id: &'static str, label: &str, theme: &Theme, primary: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || format!("button {id}"))
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .when(primary, |d| {
+            d.bg(theme.signal)
+                .text_color(theme.background)
+                .font_weight(FontWeight::BOLD)
+        })
+        .when(!primary, |d| {
+            d.bg(theme.raised).hover(|s| s.bg(theme.hover))
+        })
+        .child(label.to_owned())
+}
+
 /// The report tabs, in order; keys 1-6 follow this order.
 const TABS: [&str; 6] = [
     "Overview",
@@ -522,7 +601,13 @@ impl Render for Workspace {
             .bg(theme.background)
             .text_color(theme.text)
             .text_size(px(14.))
-            .child(self.top_bar(&theme))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                if let Some(path) = paths.paths().first() {
+                    this.open(path, window, cx);
+                }
+            }))
+            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(theme.raised))
+            .child(self.top_bar(&theme, cx))
             .child(
                 div()
                     .flex()

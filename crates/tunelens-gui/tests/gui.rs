@@ -162,3 +162,21 @@ fn view_settle(cx: &mut VisualTestContext) {
     view.update(cx, |workspace, cx| workspace.settle(SETTLE, cx));
     cx.run_until_parked();
 }
+
+#[test]
+fn analyze_all_marks_every_file_with_what_it_needs() {
+    let Some(dir) = common::fixtures() else {
+        return;
+    };
+    let (_, cx) = window_on(dir);
+    assert!(!drawn(cx, "marker ! garbage.mp3"));
+    click(cx, "button Analyze all");
+    view_settle(cx);
+    assert!(drawn(cx, "marker ! garbage.mp3"));
+    assert!(drawn(cx, "marker ▲ clipped.wav"));
+    assert!(drawn(cx, "marker ✓ tone.flac"));
+    // The dialogs can't run headless (GPUI's test platform has no file dialog); they and
+    // drag and drop all call the same `open` the other tests use.
+    assert!(drawn(cx, "button Open folder"));
+    assert!(drawn(cx, "button Open file"));
+}
