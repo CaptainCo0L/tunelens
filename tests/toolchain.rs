@@ -7,7 +7,10 @@ fn reported_lofty_version_matches_cargo_lock() {
     let locked = lock
         .split("[[package]]")
         .find(|p| p.lines().any(|l| l.trim() == r#"name = "lofty""#))
-        .and_then(|p| p.lines().find_map(|l| l.trim().strip_prefix("version = \"")))
+        .and_then(|p| {
+            p.lines()
+                .find_map(|l| l.trim().strip_prefix("version = \""))
+        })
         .map(|v| v.trim_end_matches('"'))
         .expect("lofty in Cargo.lock");
     assert_eq!(tunelens::toolchain::LOFTY_VERSION, locked);

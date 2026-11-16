@@ -197,48 +197,63 @@ Every report includes the schema version, TuneLens version, generation timestamp
 
 ## 6. TUI Design
 
-Clean, compact, keyboard-driven.
+Keyboard-driven, and built around the vocabulary of studio hardware: a meter bridge and a spectrum analyser, not a form of key/value rows.
+
+### Visual language
+
+- **Colour encodes level and state only.** Teal `#4FB3A9` is signal within range; amber `#E3B341` is near full scale (−6 to 0 dBFS) or a warning; red `#E5534B` is over full scale or a problem. Labels are grey `#8A8F98`, rules `#3A3F47`, the selection `#2D4F67`. The terminal's own background is kept.
+- **Values carry the weight, labels stay quiet.** Bold is for the file name and values; labels are grey; everything is sentence case. Severities are coloured words (`warning`, `info`, `problem`), not capitalised badges.
+- **One bold element: the meter bridge.** Sample peak, true peak, RMS and integrated loudness share one dBFS scale with safe/near/over zones, coloured cell by cell. A true peak past 0 turns red exactly where it goes over, beside a sample peak that stops at 0: the spec's "sample peak is not true peak" made visible.
+- **The spectrum shows its wall.** Third-octave bands drawn as columns with eighth-cell heights over a frequency axis; when content stops early, an amber `┊` runs down the column where it stops.
+- **Plain language first, IDs second.** Observations are titled for a listener ("Clipping", "Mono stored as stereo"); the rule ID stays alongside, quieter, for reports and search.
+- **No placeholders as content.** A file with no readable audio says so in one sentence instead of a row of dashes; empty states say what to press.
 
 ### Main screen
 
 ```text
-┌─────────────────────────────── TUNELENS ───────────────────────────────┐
-│ Music Library Inspector                              [?] Help          │
-├────────────────────────────────────────────────────────────────────────┤
-│ Library: /music                              1,204 files · 3 problems  │
-├──────────────────────────────┬─────────────────────────────────────────┤
-│ LIBRARY                      │ SELECTED FILE                           │
-│                              │                                         │
-│ ✓ 01 Example Track.flac      │ Title:        Example Track             │
-│ ✓ 02 Another Track.flac      │ Artist:       Example Artist            │
-│ ! 03 Broken File.mp3         │ Album:        Example Album             │
-│ · 04 Not Yet Analyzed.m4a    │                                         │
-│                              │ Container:    FLAC                      │
-│                              │ Sample rate:  96 kHz                    │
-│                              │ Bit depth:    24-bit                    │
-│                              │ Channels:     2 (stereo)                │
-│                              │ Duration:     04:32                     │
-├──────────────────────────────┴─────────────────────────────────────────┤
-│ [1] Overview [2] Tags [3] Signal [4] Observations [5] Raw [6] Audit    │
-├────────────────────────────────────────────────────────────────────────┤
-│ Analyzing 212/1204 · 03 Broken File.mp3                    Esc: Cancel │
-│ O Open  D Library  R Analyze  E Export  / Filter  ? Help  Q Quit       │
-└────────────────────────────────────────────────────────────────────────┘
+ TuneLens   ~/Music                                15 clean   4 with warnings   3 with problems
+
+ Library 22                         │ 1 Overview   2 Details   3 Tags   4 Observations   5 Raw tags   6 Audit
+ ✓ aac.m4a          aac        48k  │ ─────────────────────────────────────────────────────────────────
+ ▲ clipped.wav      pcm_s16le  48k  │ isp.wav
+ ! damaged.flac     flac       48k  │ PCM float   32-bit   48 kHz   mono   00:01.00   1536 kb/s
+ ▲ isp.wav          pcm_f32le  48k  │
+ ✓ transcoded.flac  flac     44.1k  │ Levels ─────────────────────────────────────────────────────────
+                                    │              -48       -36       -24   -18   -12   -6   0 +3
+                                    │ Sample peak  ███████████████████████████████████████▌·   0.00 dBFS
+                                    │ True peak    ██████████████████████████████████████████   3.0 dBTP
+                                    │ RMS          ████████████████████████████████████████·  -0.62 dBFS
+                                    │ Loudness     ██████████████████████████████████████████   3.1 LUFS
+                                    │
+                                    │ Spectrum ───────────────────────────────────────────────────────
+                                    │ ▁▂▂▃▃▄▄▅▅▅▆▆▆▇▇▇▇██████████████████┊
+                                    │ 31       125      500       2k       8k  20k  Hz
+                                    │ Content stops near 16.8 kHz, well below the format's 22.05 kHz limit.
+                                    │
+                                    │ Observations ───────────────────────────────────────────────────
+                                    │ warning  Peaks above full scale between samples
+                                    │ info     High-resolution lossless
+ Analyzing 12 of 22. Esc cancels.
+ o open file   d open folder   r analyze all   e export   / filter   1–6 tabs   ? help   q quit
 ```
+
+Library markers: `·` not analyzed, `…` analyzing, `✓` nothing beyond info, `▲` has a warning, `!` has a problem (TuneLens couldn't read something).
 
 ### Tabs
 
-1. **Overview**: file summary and core stream properties.
-2. **Tags**: common tags, artwork and lyrics.
-3. **Signal**: measurements; spectrum/spectrogram from v0.2.
-4. **Observations**: observations and their limitations, plus any problems.
-5. **Raw Tags**: every tag frame as stored.
-6. **Audit**: library-wide results, filters and aggregate statistics.
+1. **Overview**: what the file is in one line, the meter bridge, the spectrum, and every observation by its plain-language title.
+2. **Details**: every property and measurement, grouped (File, Stream, Levels, Channels, Silence, Spectrum, Decoding, Loudness).
+3. **Tags**: common tags and artwork.
+4. **Observations**: each observation with why it matters, what was seen, and its limitations; problems first.
+5. **Raw tags**: every tag item under its format's own key name.
+6. **Audit**: library-wide counts by codec, sample rate and observation.
+
+The tab row tightens its gaps, then shortens "Raw tags", before any title is cut; observation text wraps with a hanging indent.
 
 ### Interaction principles
 
 - Keyboard-first; every action has a key shown in the footer.
-- Analysis runs in Textual workers; the UI never blocks.
+- Analysis runs on worker threads (one per CPU core for analyze-all); the UI never blocks.
 - Batch analysis shows progress and can be cancelled with `Esc`.
 - Problems are shown in place, with what failed and what still worked.
 - No destructive actions in the initial release.

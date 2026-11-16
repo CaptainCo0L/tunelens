@@ -78,26 +78,38 @@ fn selecting_a_file_shows_its_report_in_every_tab() {
         return;
     };
     let mut app = app_on(&path);
+    // Overview: what the file is, the meter bridge, the spectrum, the observations.
     let overview = screen(&mut app);
-    assert!(
-        overview.contains("flac") && overview.contains("48 kHz") && overview.contains("24-bit"),
-        "{overview}"
-    );
-    press(&mut app, KeyCode::Char('3'));
-    let signal = screen(&mut app);
     for expected in [
+        "FLAC",
+        "24-bit",
+        "48 kHz",
         "-6.02 dBFS",
         "-6.0 LUFS",
         "-6.0 dBTP",
-        "none below Nyquist",
-        "1.000",
     ] {
         assert!(
-            signal.contains(expected),
-            "Signal tab lacks {expected:?}:\n{signal}"
+            overview.contains(expected),
+            "Overview lacks {expected:?}:\n{overview}"
         );
     }
-    assert!(signal.contains('█'), "spectrum bars");
+    assert!(overview.contains('█'), "meter and spectrum bars");
+    assert!(overview.contains("High-resolution lossless"), "{overview}");
+    // Details: every property and measurement.
+    press(&mut app, KeyCode::Char('2'));
+    let details = screen(&mut app);
+    for expected in [
+        "Extension matches",
+        "none below Nyquist",
+        "1.000",
+        "-9.03 dBFS",
+    ] {
+        assert!(
+            details.contains(expected),
+            "Details lacks {expected:?}:\n{details}"
+        );
+    }
+    // Observations: the rule ID stays visible next to its plain-language title.
     press(&mut app, KeyCode::Char('4'));
     assert!(screen(&mut app).contains("lossless.high_resolution"));
 }
@@ -128,7 +140,7 @@ fn control_characters_in_tags_are_neutralised() {
         .unwrap();
     assert!(status.success());
     let mut app = app_on(&hostile);
-    press(&mut app, KeyCode::Char('2'));
+    press(&mut app, KeyCode::Char('3')); // Tags
     let tags = screen(&mut app);
     assert!(
         !tags.contains('\x1b') && !tags.contains('\x07'),
@@ -149,7 +161,7 @@ fn key_releases_are_ignored() {
     release.kind = crossterm::event::KeyEventKind::Release;
     app.handle_key(release);
     assert!(
-        screen(&mut app).contains("Extension matches"),
+        screen(&mut app).contains("Levels"),
         "still on the Overview tab"
     );
 }

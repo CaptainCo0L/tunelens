@@ -93,7 +93,27 @@ pub fn db(value: Option<f64>, unit: &str, decimals: usize) -> String {
         None => DASH.into(),
         Some(v) if v == f64::NEG_INFINITY => format!("−∞ {unit}"),
         Some(v) if v == f64::INFINITY => format!("+∞ {unit}"),
-        Some(v) => format!("{v:.decimals$} {unit}"),
+        Some(v) => format!("{} {unit}", fixed(v, decimals)),
+    }
+}
+
+/// Fixed decimals without a negative zero: -0.000001 shows as "0.00", not "-0.00".
+pub fn fixed(v: f64, decimals: usize) -> String {
+    let text = format!("{v:.decimals$}");
+    if text.starts_with('-') && text[1..].chars().all(|c| c == '0' || c == '.') {
+        text[1..].to_owned()
+    } else {
+        text
+    }
+}
+
+/// Fixed decimals with an explicit sign, except for zero.
+pub fn signed(v: f64, decimals: usize) -> String {
+    let text = fixed(v, decimals);
+    if text.starts_with('-') || text.chars().all(|c| c == '0' || c == '.') {
+        text
+    } else {
+        format!("+{text}")
     }
 }
 
