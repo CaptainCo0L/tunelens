@@ -15,6 +15,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Header, Input, Label, Static, TabbedContent, TabPane
+from textual.worker import get_current_worker
 
 from tunelens.export import to_json
 from tunelens.library import scan
@@ -94,7 +95,12 @@ class TuneLensApp(App):
         self.reports: dict[Path, Report] = {}
         self.state: dict[Path, str] = {}
         self.selected: Path | None = None
-        self.cancel = threading.Event()
+        self.sizes: dict[Path, int | None] = {}
+        self.cancel = threading.Event()  # current batch
+        self.single_cancel = threading.Event()  # current single-file analysis
+        self.batch_running = False
+        # Bumped on every load(); results from workers of an older library are dropped.
+        self.generation = 0
 
     # ---------- layout ----------
 
@@ -156,27 +162,46 @@ class TuneLensApp(App):
 
     def load(self, path: Path) -> None:
         self.action_cancel()
-        self.files, self.reports, self.state, self.selected = [], {}, {}, None
+        self.single_cancel.set()
+        self.generation += 1
+        self.files, self.reports, self.state, self.sizes = [], {}, {}, {}
+        self.selected = None
         self.query_one("#library", DataTable).clear()
         self.query_one("#pathbar", Static).update(Text(f"Library: {path}"))
-        self.scan_library(path)
+        self.scan_library(path, self.generation)
+
+    def if_current(self, generation: int, fn, *args) -> None:
+        """Run a worker's UI update only if its library is still the one loaded."""
+        if generation == self.generation:
+            fn(*args)
 
     @work(thread=True, group="scan", exclusive=True)
-    def scan_library(self, root: Path) -> None:
-        batch: list[Path] = []
+    def scan_library(self, root: Path, generation: int) -> None:
+        worker = get_current_worker()
+        batch: list[tuple[Path, int | None]] = []
         for path in scan(root):
-            batch.append(path)
+            if worker.is_cancelled:
+                return
+            try:
+                size = path.stat().st_size  # here, off the UI thread
+            except OSError:
+                size = None
+            batch.append((path, size))
             if len(batch) >= 200:
-                self.call_from_thread(self.add_files, batch)
+                self.call_from_thread(self.if_current, generation, self.add_files, batch)
                 batch = []
-        self.call_from_thread(self.add_files, batch)
-        self.call_from_thread(self.scan_finished)
+        self.call_from_thread(self.if_current, generation, self.add_files, batch)
+        self.call_from_thread(self.if_current, generation, self.scan_finished)
 
-    def add_files(self, paths: list[Path]) -> None:
-        for path in paths:
+    def add_files(self, entries: list[tuple[Path, int | None]]) -> None:
+        table = self.query_one("#library", DataTable)
+        needle = self.filter_text()
+        for path, size in entries:
             self.files.append(path)
             self.state[path] = "pending"
-        self.refresh_rows()
+            self.sizes[path] = size
+            if needle in path.name.lower():
+                self.add_row(table, path)
         self.set_status(f"Scanning… {len(self.files):,} files")
 
     def scan_finished(self) -> None:
@@ -186,19 +211,21 @@ class TuneLensApp(App):
         self.set_status(f"{len(self.files):,} files · R to analyze all")
         self.update_audit()
 
-    def visible_files(self) -> list[Path]:
-        needle = self.query_one("#filter", Input).value.strip().lower()
-        return [p for p in self.files if needle in p.name.lower()] if needle else self.files
+    def filter_text(self) -> str:
+        return self.query_one("#filter", Input).value.strip().lower()
+
+    def add_row(self, table: DataTable, path: Path) -> None:
+        size = f.short_size(self.sizes.get(path))
+        table.add_row(STATUS_ICON[self.state[path]], Text(path.name), size, key=str(path))
 
     def refresh_rows(self) -> None:
         table = self.query_one("#library", DataTable)
         keep = self.selected
         table.clear()
-        for path in self.visible_files():
-            size = path.stat().st_size if path.exists() else None
-            table.add_row(
-                STATUS_ICON[self.state[path]], Text(path.name), f.short_size(size), key=str(path)
-            )
+        needle = self.filter_text()
+        for path in self.files:
+            if needle in path.name.lower():
+                self.add_row(table, path)
         if keep is not None and str(keep) in table.rows:
             table.move_cursor(row=table.get_row_index(str(keep)))
 
@@ -217,34 +244,42 @@ class TuneLensApp(App):
         if report:
             panes.show(report, self.panes)
         elif self.state.get(self.selected) != "analyzing":
-            self.analyze_one(self.selected)
+            self.single_cancel.set()  # stop the previous row's analysis
+            self.single_cancel = threading.Event()
+            self.analyze_one(self.selected, self.generation, self.single_cancel)
 
     # ---------- analysis ----------
 
     @work(thread=True, group="single", exclusive=True)
-    def analyze_one(self, path: Path) -> None:
-        self.call_from_thread(self.set_state, path, "analyzing")
-        report = build_report(path, self.toolchain)
-        self.call_from_thread(self.got_report, path, report)
+    def analyze_one(self, path: Path, generation: int, cancel: threading.Event) -> None:
+        self.call_from_thread(self.if_current, generation, self.set_state, path, "analyzing")
+        report = build_report(path, self.toolchain, cancel=cancel)
+        if cancel.is_set():
+            self.call_from_thread(self.if_current, generation, self.set_state, path, "pending")
+        else:
+            self.call_from_thread(self.if_current, generation, self.got_report, path, report)
 
     @work(thread=True, group="batch", exclusive=True)
-    def analyze_batch(self, paths: list[Path]) -> None:
-        self.cancel = cancel = threading.Event()
-        for n, path in enumerate(paths, 1):
-            if cancel.is_set():
-                break
-            self.call_from_thread(
-                self.set_status, f"Analyzing {n:,}/{len(paths):,} · {path.name}   Esc: cancel"
-            )
-            self.call_from_thread(self.set_state, path, "analyzing")
-            report = build_report(path, self.toolchain, cancel=cancel)
-            if cancel.is_set():
-                self.call_from_thread(self.set_state, path, "pending")
-                break
-            self.call_from_thread(self.got_report, path, report)
-        done = sum(1 for p in paths if p in self.reports)
-        verb = "Cancelled" if cancel.is_set() else "Finished"
-        self.call_from_thread(self.set_status, f"{verb}: {done:,}/{len(paths):,} analyzed")
+    def analyze_batch(self, paths: list[Path], generation: int, cancel: threading.Event) -> None:
+        def ui(fn, *args):
+            self.call_from_thread(self.if_current, generation, fn, *args)
+
+        try:
+            for n, path in enumerate(paths, 1):
+                if cancel.is_set():
+                    break
+                ui(self.set_status, f"Analyzing {n:,}/{len(paths):,} · {path.name}   Esc: cancel")
+                ui(self.set_state, path, "analyzing")
+                report = build_report(path, self.toolchain, cancel=cancel)
+                if cancel.is_set():
+                    ui(self.set_state, path, "pending")
+                    break
+                ui(self.got_report, path, report)
+            done = sum(1 for p in paths if p in self.reports)
+            verb = "Cancelled" if cancel.is_set() else "Finished"
+            ui(self.set_status, f"{verb}: {done:,}/{len(paths):,} analyzed")
+        finally:
+            self.call_from_thread(setattr, self, "batch_running", False)
 
     def got_report(self, path: Path, report: Report) -> None:
         self.reports[path] = report
@@ -275,11 +310,16 @@ class TuneLensApp(App):
         self.load(path)
 
     def action_analyze_all(self) -> None:
+        if self.batch_running:
+            self.notify("Already analyzing: Esc to cancel.")
+            return
         todo = [p for p in self.files if p not in self.reports]
         if not todo:
             self.notify("Everything in this library is already analyzed.")
             return
-        self.analyze_batch(todo)
+        self.batch_running = True
+        self.cancel = threading.Event()
+        self.analyze_batch(todo, self.generation, self.cancel)
 
     def action_cancel(self) -> None:
         self.cancel.set()
@@ -313,7 +353,11 @@ class TuneLensApp(App):
             self.notify("Nothing analyzed yet: press R first.", severity="warning")
             return
         target = Path.cwd() / f"tunelens-report-{datetime.now():%Y%m%d-%H%M%S}.json"
-        target.write_text(to_json(reports), encoding="utf-8")
+        try:
+            target.write_text(to_json(reports), encoding="utf-8")
+        except OSError as e:
+            self.notify(f"Export failed: {e}", severity="error", timeout=10)
+            return
         self.notify(f"Exported {len(reports):,} reports to {target}")
 
     def action_help(self) -> None:

@@ -21,7 +21,7 @@ _PICTURE_MIME = {"mjpeg": "image/jpeg", "png": "image/png", "bmp": "image/bmp", 
 @dataclass
 class Probe:
     audio: AudioProperties = field(default_factory=AudioProperties)
-    artwork: list[Artwork] = field(default_factory=list)
+    artwork: list[Artwork] | None = None  # None until FFprobe has actually read the file
     tags: dict[str, str] = field(default_factory=dict)  # container-level, keys lowercased
     problems: list[Problem] = field(default_factory=list)
 
@@ -72,7 +72,11 @@ def probe(path: Path, toolchain: Toolchain, size_bytes: int) -> Probe:
         problem = Problem("inspect", "ffprobe could not read the file", result.stderr_tail())
         return Probe(problems=[problem])
 
-    data = json.loads(result.stdout)
+    try:
+        # Lenient decode: some FFprobe builds pass non-UTF-8 tag bytes straight through.
+        data = json.loads(result.stdout.decode("utf-8", errors="replace"))
+    except ValueError as e:
+        return Probe(problems=[Problem("inspect", "ffprobe output was not valid JSON", str(e))])
     fmt = data.get("format", {})
     streams = data.get("streams", [])
     pictures = [s for s in streams if (s.get("disposition") or {}).get("attached_pic") == 1]

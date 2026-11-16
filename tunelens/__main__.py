@@ -27,10 +27,19 @@ def main(argv: list[str] | None = None) -> int:
 
         if not args.paths:
             parser.error("--json needs at least one PATH")
+        for root in args.paths:
+            if not root.exists():
+                parser.error(f"no such file or folder: {root}")
+        files = [p for root in args.paths for p in scan(root)]
+        if not files:
+            parser.error("no supported audio files found in the given PATHs")
         toolchain = Toolchain.detect()
-        reports = [build_report(p, toolchain) for root in args.paths for p in scan(root)]
+        reports = [build_report(p, toolchain) for p in files]
+        # The shape depends only on the arguments, never on how many files a folder holds:
+        # one file argument gives an object, anything else an array.
+        single_file = len(args.paths) == 1 and args.paths[0].is_file()
         sys.stdout.reconfigure(encoding="utf-8")
-        print(to_json(reports[0] if len(reports) == 1 else reports))
+        print(to_json(reports[0] if single_file else reports))
         return 0
 
     from tunelens.app import TuneLensApp

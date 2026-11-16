@@ -96,6 +96,8 @@ MISSING_TAG_KEYS = ("title", "artist", "album")
 
 
 def tags_missing_common(i: Inspection, _signal) -> Observation | None:
+    if not i.tags.read:
+        return None  # unknown, not missing
     missing = [k for k in MISSING_TAG_KEYS if not i.tags.common.get(k)]
     if not missing:
         return None
@@ -109,7 +111,7 @@ def tags_missing_common(i: Inspection, _signal) -> Observation | None:
 
 
 def tags_no_artwork(i: Inspection, _signal) -> Observation | None:
-    if i.tags.artwork:
+    if i.tags.artwork is None or i.tags.artwork:  # None: unknown, not missing
         return None
     return Observation(
         rule="tags.no_artwork",

@@ -54,7 +54,8 @@ class Artwork:
 class Tags:
     common: dict[str, str] = field(default_factory=dict)
     raw: dict[str, list[str]] = field(default_factory=dict)
-    artwork: list[Artwork] = field(default_factory=list)
+    artwork: list[Artwork] | None = field(default_factory=list)  # None: couldn't look
+    read: bool = True  # False when no tool could read the tags; absence is then unknown
 
 
 @dataclass(frozen=True)

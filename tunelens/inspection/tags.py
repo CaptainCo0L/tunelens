@@ -5,7 +5,7 @@ from pathlib import Path
 import mutagen
 from mutagen.aac import AAC
 from mutagen.aiff import AIFF
-from mutagen.apev2 import APETextValue
+from mutagen.apev2 import APETextValue, APEv2
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
 from mutagen.monkeysaudio import MonkeysAudio
@@ -49,6 +49,20 @@ MP4_ATOMS = {
     "discnumber": "disk",
     "composer": "©wrt",
     "copyright": "cprt",
+}
+APEV2_KEYS = {
+    "title": "Title",
+    "artist": "Artist",
+    "album": "Album",
+    "albumartist": "Album Artist",
+    "genre": "Genre",
+    "date": "Year",
+    "tracknumber": "Track",
+    "discnumber": "Disc",
+    "composer": "Composer",
+    "conductor": "Conductor",
+    "organization": "Publisher",
+    "copyright": "Copyright",
 }
 COMMON_KEYS = tuple(ID3_FRAMES)
 
@@ -99,7 +113,9 @@ def _common(tags) -> dict[str, str]:
         lookup = {key: tags.get(frame) for key, frame in ID3_FRAMES.items()}
     elif isinstance(tags, MP4Tags):
         lookup = {key: tags.get(atom) for key, atom in MP4_ATOMS.items()}
-    else:  # Vorbis comments, APEv2: keyed by name, case-insensitive
+    elif isinstance(tags, APEv2):  # case-insensitive keys, but its own names
+        lookup = {key: tags.get(name) for key, name in APEV2_KEYS.items()}
+    else:  # Vorbis comments: keyed by the common name, case-insensitive
         lookup = {key: tags.get(key) for key in COMMON_KEYS}
     common = {}
     for key, value in lookup.items():

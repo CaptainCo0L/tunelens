@@ -8,7 +8,7 @@
 - **Primary language:** Python 3.12+
 - **Target platforms:** Linux, Windows, macOS
 - **Interface:** Keyboard-driven terminal application
-- **Status:** v0.1 in progress. Core engine and TUI built test-first (77 tests).
+- **Status:** v0.1 in progress. Core engine and TUI built test-first (84 tests).
 
 Companion documents:
 
@@ -282,7 +282,7 @@ tunelens/
 
 ## 8. Report Schema
 
-Reports use a stable, versioned structure. Absent information is `null`, and the reason appears in `problems`. Illustrative example:
+Reports use a stable, versioned structure. Absent information is `null`, and the reason appears in `problems`. **Unknown is not the same as missing:** `tags.artwork` is `null` when FFprobe couldn't read the file and `[]` when it read it and found none, and `tags.read` is `false` when no tool could read the tags. Rules such as `tags.no_artwork` and `tags.missing_common` fire only on known absence. Illustrative example:
 
 ```json
 {
@@ -453,7 +453,11 @@ python scripts/make_fixtures.py
 tunelens [PATH]
 # or
 python -m tunelens [PATH]
+# or, without the UI:
+tunelens --json PATH...
 ```
+
+`--json` prints one object when given a single file, and an array otherwise (even for a folder holding one file), so the output's shape depends only on the arguments. A missing path, or paths with no supported audio, is an error (exit code 2), not an empty result.
 
 ### Checks
 

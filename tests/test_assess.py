@@ -99,3 +99,13 @@ def test_every_observation_states_evidence_and_limitations():
     assert len(everything) >= 4
     for o in everything:
         assert o.observed and o.why_it_matters and o.limitations, o.rule
+
+
+def test_unknown_artwork_is_not_reported_as_missing():
+    unknown = Tags(common=FULL_TAGS.common, artwork=None)
+    assert "tags.no_artwork" not in rules(evidence(tags=unknown))
+
+
+def test_unread_tags_are_not_reported_as_missing():
+    unread = Tags(common={}, artwork=[Artwork("x", None, 1, 1)], read=False)
+    assert "tags.missing_common" not in rules(evidence(tags=unread))

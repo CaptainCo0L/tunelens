@@ -67,6 +67,12 @@ def decode(
         media_url(path),
         "-map",
         "0:a:0",
+        # Force the layout we reshape by: a decoder may output a different channel count or
+        # rate than FFprobe reported (e.g. HE-AACv2), which would silently mis-frame samples.
+        "-ac",
+        str(channels),
+        "-ar",
+        str(sample_rate),
         "-f",
         "f32le",
         "-c:a",

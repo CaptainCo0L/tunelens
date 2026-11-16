@@ -60,6 +60,9 @@ def overview_rows(r: Report) -> list[tuple[str, Text]]:
 
 def tag_rows(r: Report) -> list[tuple[str, Text]]:
     rows = [(label, f.plain(r.tags.common.get(key))) for key, label in COMMON_LABELS.items()]
+    if r.tags.artwork is None:
+        rows.append(("Artwork", Text("unknown (ffprobe could not read the file)", style="dim")))
+        return rows
     if not r.tags.artwork:
         rows.append(("Artwork", Text("none embedded", style="dim")))
     for n, art in enumerate(r.tags.artwork, 1):

@@ -54,7 +54,7 @@ def inspect(path: Path | str, toolchain: Toolchain) -> Inspection:
         return Inspection(
             FileInfo(str(path), path.name, None),
             AudioProperties(),
-            Tags(),
+            Tags(artwork=None, read=False),
             [Problem("inspect", "File cannot be read", str(e))],
         )
 
@@ -85,6 +85,6 @@ def inspect(path: Path | str, toolchain: Toolchain) -> Inspection:
     return Inspection(
         FileInfo(str(path), path.name, size, mismatch),
         audio,
-        Tags(common, raw, probed.artwork),
+        Tags(common, raw, probed.artwork, read=not tag_problems or probed.artwork is not None),
         problems,
     )

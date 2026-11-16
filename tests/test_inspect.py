@@ -168,3 +168,47 @@ def test_ffprobe_fills_common_tags_mutagen_did_not_provide(fixtures, tmp_path, t
     result = inspect(path, toolchain)
     assert result.tags.common["title"] == "Test Tone"
     assert result.tags.raw["TSSE"] == ["some encoder"]
+
+
+def _latin1_info_wav(path):
+    """A 16-bit mono WAV whose RIFF INFO title is Latin-1 ("Café"), as old taggers wrote."""
+    import struct
+
+    pcm = b"\x00\x00" * 4800
+    fmt = struct.pack("<HHIIHH", 1, 1, 48_000, 96_000, 2, 16)
+    title = "Café".encode("latin-1") + b"\x00"
+    info = b"INFO" + b"INAM" + struct.pack("<I", len(title)) + title + b"\x00" * (len(title) % 2)
+    chunks = (
+        b"fmt " + struct.pack("<I", len(fmt)) + fmt
+        + b"LIST" + struct.pack("<I", len(info)) + info
+        + b"data" + struct.pack("<I", len(pcm)) + pcm
+    )  # fmt: skip
+    path.write_bytes(b"RIFF" + struct.pack("<I", 4 + len(chunks)) + b"WAVE" + chunks)
+    return path
+
+
+def test_non_utf8_tags_from_ffprobe_do_not_raise(tmp_path, toolchain):
+    result = inspect(_latin1_info_wav(tmp_path / "latin1.wav"), toolchain)
+    assert result.audio.codec == "pcm_s16le"
+    assert result.tags.common["title"].startswith("Caf")
+
+
+def test_missing_ffprobe_means_artwork_unknown_not_absent(fixtures):
+    result = inspect(fixtures / "with_art.mp3", Toolchain(ffprobe=None, ffmpeg=None))
+    assert result.tags.artwork is None
+
+
+def test_apev2_tags_use_their_own_key_names(fixtures, tmp_path, toolchain):
+    from mutagen.apev2 import APEv2
+
+    path = _copy(fixtures, tmp_path, "tone.wv")
+    tags = APEv2(path)
+    tags.update({"Year": "2001", "Track": "3/12", "Disc": "1", "Album Artist": "Various"})
+    tags.save(path)
+    common = inspect(path, toolchain).tags.common
+    assert (common["date"], common["tracknumber"], common["discnumber"], common["albumartist"]) == (
+        "2001",
+        "3/12",
+        "1",
+        "Various",
+    )
