@@ -24,6 +24,8 @@ pub struct Workspace {
     session: Session,
     /// Index into `session.files()`: the selection survives filtering.
     selected: usize,
+    /// Index into `TABS`.
+    tab: usize,
     filter: Entity<TextInput>,
     list: UniformListScrollHandle,
     polling: bool,
@@ -63,6 +65,7 @@ impl Workspace {
         Self {
             session: Session::new(toolchain),
             selected: 0,
+            tab: 0,
             filter,
             list: UniformListScrollHandle::new(),
             polling: false,
@@ -365,29 +368,89 @@ impl Workspace {
             .when(!empty, |d| d.child(list))
     }
 
-    fn report_panel(&self, theme: &Theme) -> impl IntoElement {
+    fn show_tab(&mut self, tab: usize, cx: &mut Context<Self>) {
+        self.tab = tab;
+        cx.notify();
+    }
+
+    fn tab_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let current = self.tab;
+        div()
+            .flex()
+            .items_end()
+            .gap_1()
+            .px_4()
+            .h(px(40.))
+            .border_b_1()
+            .border_color(theme.rule)
+            .children(TABS.iter().enumerate().map(|(n, title)| {
+                let active = n == current;
+                div()
+                    .id(("tab", n))
+                    .debug_selector(move || format!("tab {title}"))
+                    .px_3()
+                    .pb_2()
+                    .pt_1()
+                    .cursor_pointer()
+                    .border_b_2()
+                    .border_color(if active {
+                        theme.signal
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .text_color(if active { theme.text } else { theme.mute })
+                    .hover(|s| s.text_color(theme.text))
+                    .on_click(cx.listener(move |this, _, _, cx| this.show_tab(n, cx)))
+                    .child(*title)
+            }))
+    }
+
+    fn report_panel(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let quiet = |text: &str| {
             div()
                 .text_color(theme.mute)
                 .child(text.to_owned())
                 .into_any_element()
         };
-        let body = match self.session.files().get(self.selected) {
-            None => quiet("Nothing selected."),
-            Some(file) => match self.session.report(&file.path) {
-                None if file.state == FileState::Analyzing => quiet("Analyzing…"),
-                None => quiet("Not analyzed yet."),
-                Some(report) => report_view::overview(report, theme),
-            },
+        let body = if TABS[self.tab] == "Audit" {
+            let files = self.session.files();
+            let reports: Vec<_> = files
+                .iter()
+                .filter_map(|f| self.session.report(&f.path))
+                .collect();
+            report_view::audit(files.len(), &reports, theme)
+        } else {
+            match self.session.files().get(self.selected) {
+                None => quiet("Nothing selected."),
+                Some(file) => match self.session.report(&file.path) {
+                    None if file.state == FileState::Analyzing => quiet("Analyzing…"),
+                    None => quiet("Not analyzed yet."),
+                    Some(report) => match TABS[self.tab] {
+                        "Details" => report_view::details(report, theme),
+                        "Tags" => report_view::tags(report, theme),
+                        "Observations" => report_view::observations(report, theme),
+                        "Raw tags" => report_view::raw_tags(report, theme),
+                        _ => report_view::overview(report, theme),
+                    },
+                },
+            }
         };
         div()
-            .id("report")
+            .flex()
+            .flex_col()
             .flex_1()
             .h_full()
-            .overflow_y_scroll()
-            .px_6()
-            .py_5()
-            .child(div().max_w(px(860.)).child(body))
+            .min_w_0()
+            .child(self.tab_bar(theme, cx))
+            .child(
+                div()
+                    .id(("report", self.tab))
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .px_6()
+                    .py_5()
+                    .child(div().max_w(px(860.)).child(body)),
+            )
     }
 
     fn status_bar(&self, theme: &Theme) -> impl IntoElement {
@@ -407,6 +470,16 @@ impl Workspace {
             .child(text)
     }
 }
+
+/// The report tabs, in order; keys 1-6 follow this order.
+const TABS: [&str; 6] = [
+    "Overview",
+    "Details",
+    "Tags",
+    "Observations",
+    "Raw tags",
+    "Audit",
+];
 
 /// One library row, resolved before the list renders.
 struct Row {
@@ -456,7 +529,7 @@ impl Render for Workspace {
                     .flex_1()
                     .min_h_0()
                     .child(self.library_panel(&theme, cx))
-                    .child(self.report_panel(&theme)),
+                    .child(self.report_panel(&theme, cx)),
             )
             .child(self.status_bar(&theme))
     }

@@ -2,7 +2,7 @@
 //! theme in, elements out. Debug selectors name what each element shows, for the smoke tests.
 
 use gpui::{AnyElement, Div, FontWeight, IntoElement, div, prelude::*, px, relative};
-use tunelens::present::{self, Scale, Tone};
+use tunelens::present::{self, Row, Scale, Tone, format as f};
 use tunelens::report::Report;
 
 use crate::meters;
@@ -236,5 +236,185 @@ pub fn overview(report: &Report, theme: &Theme) -> AnyElement {
         })
         .child(heading("Observations", theme))
         .child(observation_summary(report, theme))
+        .into_any_element()
+}
+
+/// Two-column rows: quiet labels, values beside them, section headings between groups.
+fn rows(rows: Vec<Row>, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .children(rows.into_iter().enumerate().map(|(n, row)| match row {
+            Row::Section(title) => {
+                let selector = format!("section {title}");
+                div()
+                    .debug_selector(move || selector)
+                    .when(n > 0, |d| d.mt_5())
+                    .mb_1()
+                    .font_weight(FontWeight::BOLD)
+                    .child(title)
+            }
+            Row::Field {
+                label,
+                value,
+                quiet,
+            } => {
+                let selector = format!("row {label}");
+                div()
+                    .debug_selector(move || selector)
+                    .flex()
+                    .gap_4()
+                    .py(px(3.))
+                    .child(
+                        div()
+                            .w(px(200.))
+                            .flex_none()
+                            .text_color(theme.mute)
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .when(quiet, |d| d.text_color(theme.mute))
+                            .child(value),
+                    )
+            }
+        }))
+}
+
+/// Every property and measurement, grouped.
+pub fn details(report: &Report, theme: &Theme) -> AnyElement {
+    rows(present::details(report), theme).into_any_element()
+}
+
+/// The common tags under their usual names, then the artwork.
+pub fn tags(report: &Report, theme: &Theme) -> AnyElement {
+    rows(present::tags(report), theme).into_any_element()
+}
+
+/// Every tag item as stored.
+pub fn raw_tags(report: &Report, theme: &Theme) -> AnyElement {
+    let raw = present::raw_tags(report);
+    if raw.is_empty() {
+        return div()
+            .text_color(theme.mute)
+            .child("No tags.")
+            .into_any_element();
+    }
+    rows(raw, theme)
+        .debug_selector(|| "raw tags".into())
+        .into_any_element()
+}
+
+/// Each observation in full: why it matters, what was seen, its limitations. Problems first.
+pub fn observations(report: &Report, theme: &Theme) -> AnyElement {
+    let views = present::observations(report);
+    if views.is_empty() {
+        return div()
+            .text_color(theme.mute)
+            .child("Nothing to report for this file.")
+            .into_any_element();
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap_5()
+        .children(views.into_iter().map(|v| {
+            let selector = format!("observation {}", v.rule.unwrap_or(v.tag));
+            div()
+                .debug_selector(move || selector)
+                .flex()
+                .gap_3()
+                .child(
+                    div()
+                        .w(px(72.))
+                        .flex_none()
+                        .text_color(theme.tone(v.tone))
+                        .when(v.strong, |d| d.font_weight(FontWeight::BOLD))
+                        .child(v.tag),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .gap_1()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_x_3()
+                                .child(div().font_weight(FontWeight::BOLD).child(v.title))
+                                .children(v.rule.map(|r| div().text_color(theme.mute).child(r))),
+                        )
+                        .children(v.detail.map(|d| div().text_color(theme.mute).child(d)))
+                        .children(v.why.map(|w| div().child(w)))
+                        .children(v.seen.map(|s| div().text_color(theme.mute).child(s)))
+                        .children(v.limitations.into_iter().map(|l| {
+                            div()
+                                .text_color(theme.mute)
+                                .italic()
+                                .child(format!("But: {l}"))
+                        })),
+                )
+        }))
+        .into_any_element()
+}
+
+/// The library at a glance: counts, then codecs, sample rates and observations by frequency.
+pub fn audit(files: usize, reports: &[&Report], theme: &Theme) -> AnyElement {
+    let audit = present::audit(files, reports);
+    let count = |n: usize, word: &str, color| {
+        div()
+            .flex()
+            .gap_1()
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(color)
+                    .child(f::thousands(n as u64)),
+            )
+            .child(div().text_color(theme.mute).child(word.to_owned()))
+    };
+    let sections = audit.sections.into_iter().map(|(title, counts)| {
+        let empty = counts.is_empty();
+        div()
+            .debug_selector(move || format!("audit {title}"))
+            .child(heading(title, theme))
+            .when(empty, |d| {
+                d.child(div().text_color(theme.mute).child("Nothing analyzed yet."))
+            })
+            .children(counts.into_iter().map(|(value, n)| {
+                div()
+                    .flex()
+                    .gap_4()
+                    .py(px(2.))
+                    .child(
+                        div()
+                            .w(px(56.))
+                            .flex()
+                            .justify_end()
+                            .font_weight(FontWeight::BOLD)
+                            .child(f::thousands(n as u64)),
+                    )
+                    .child(value)
+            }))
+    });
+    div()
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_x_6()
+                .child(count(audit.files, "files", theme.text))
+                .child(count(audit.analyzed, "analyzed", theme.text))
+                .child(count(audit.with_warnings, "with warnings", theme.caution))
+                .child(count(
+                    audit.with_problems,
+                    "couldn't be read fully",
+                    theme.over,
+                )),
+        )
+        .children(sections)
         .into_any_element()
 }

@@ -28,6 +28,10 @@ fn window_on(path: &Path) -> (Entity<Workspace>, &'static mut VisualTestContext)
     (view, cx)
 }
 
+/// Whether an element with this selector has been drawn in this window. GPUI never clears
+/// its debug bounds between frames, so this means "ever drawn here": a test that changes
+/// what's shown checks the new thing in a fresh window, and only asserts absence of things
+/// that were never on screen.
 fn drawn(cx: &mut VisualTestContext, selector: &'static str) -> bool {
     cx.debug_bounds(selector).is_some()
 }
@@ -92,4 +96,69 @@ fn a_full_band_spectrum_has_no_marker() {
     let (_, cx) = window_on(&path);
     assert!(drawn(cx, "spectrum"));
     assert!(!drawn(cx, "cutoff marker"));
+}
+
+/// Click the element drawn with this selector, as a user would.
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} not drawn"));
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[test]
+fn each_tab_shows_its_part_of_the_report() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let tabs: [(&'static str, &[&'static str]); 3] = [
+        (
+            "tab Details",
+            &["section File", "row Extension matches", "row Cutoff"],
+        ),
+        ("tab Tags", &["row Title", "section Artwork"]),
+        (
+            "tab Observations",
+            &["observation lossless.high_resolution"],
+        ),
+    ];
+    for (tab, expected) in tabs {
+        let (_, cx) = window_on(&path);
+        for &selector in expected {
+            assert!(
+                !drawn(cx, selector),
+                "{selector} shows before {tab} is open"
+            );
+        }
+        click(cx, tab);
+        for &selector in expected {
+            assert!(drawn(cx, selector), "{tab}: {selector} not drawn");
+        }
+    }
+}
+
+#[test]
+fn raw_tags_and_the_audit_cover_what_the_file_and_library_hold() {
+    let Some(dir) = common::fixtures() else {
+        return;
+    };
+    let (_, cx) = window_on(dir);
+    click(cx, "file tagged.wav");
+    view_settle(cx);
+    click(cx, "tab Raw tags");
+    assert!(drawn(cx, "raw tags"));
+    click(cx, "tab Audit");
+    assert!(drawn(cx, "audit Codecs"));
+    assert!(drawn(cx, "audit Sample rates"));
+}
+
+/// Let the background analysis a click started finish.
+fn view_settle(cx: &mut VisualTestContext) {
+    let view = cx
+        .update(|window, _| window.root::<Workspace>())
+        .flatten()
+        .expect("a Workspace window");
+    view.update(cx, |workspace, cx| workspace.settle(SETTLE, cx));
+    cx.run_until_parked();
 }
