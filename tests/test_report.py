@@ -22,11 +22,6 @@ def exported(report) -> dict:
     return json.loads(to_json(report), parse_constant=_reject_constant)
 
 
-@pytest.fixture(scope="module")
-def toolchain():
-    return Toolchain.detect()
-
-
 def test_flac_report_measures_the_decoded_half_scale_sine(fixtures, toolchain):
     data = exported(build_report(fixtures / "tone.flac", toolchain))
     assert data["signal"]["sample_peak_dbfs"] == pytest.approx(-6.02, abs=0.01)

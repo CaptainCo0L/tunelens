@@ -1,14 +1,11 @@
+import subprocess
+
 import pytest
 
 from tunelens.inspection import inspect
 from tunelens.toolchain import Toolchain
 
 pytestmark = pytest.mark.ffmpeg
-
-
-@pytest.fixture(scope="module")
-def toolchain():
-    return Toolchain.detect()
 
 
 def test_flac_stream_properties_come_from_the_file(fixtures, toolchain):
@@ -104,3 +101,70 @@ def test_tags_are_read_by_detected_container_not_by_extension(fixtures, toolchai
     result = inspect(fixtures / "mp3_in_disguise.flac", toolchain)
     assert result.tags.common["title"] == "Test Tone"
     assert result.problems == []
+
+
+def _copy(fixtures, tmp_path, name):
+    target = tmp_path / name
+    target.write_bytes((fixtures / name).read_bytes())
+    return target
+
+
+def test_multi_value_ape_tags_are_joined_not_nul_separated(fixtures, tmp_path, toolchain):
+    from mutagen.apev2 import APEv2
+
+    path = _copy(fixtures, tmp_path, "tone.wv")
+    tags = APEv2(path)
+    tags["Artist"] = ["A", "B"]
+    tags.save(path)
+    result = inspect(path, toolchain)
+    assert result.tags.common["artist"] == "A; B"
+    assert result.tags.raw["Artist"] == ["A", "B"]
+
+
+def test_numeric_id3_genre_is_translated_to_its_name(fixtures, tmp_path, toolchain):
+    from mutagen.id3 import ID3, TCON
+
+    path = _copy(fixtures, tmp_path, "tone.mp3")
+    tags = ID3(path)
+    tags.add(TCON(encoding=3, text=["(17)"]))
+    tags.save(path)
+    assert inspect(path, toolchain).tags.common["genre"] == "Rock"
+
+
+def test_ffprobe_tag_fallback_is_length_bounded(fixtures, tmp_path, toolchain):
+    from tunelens.inspection.tags import MAX_TAG_CHARS
+
+    path = tmp_path / "long.wav"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            str(fixtures / "silence.wav"),
+            "-c",
+            "copy",
+            "-metadata",
+            "title=" + "x" * (MAX_TAG_CHARS + 5000),
+            str(path),
+        ],
+        check=True,
+    )
+    result = inspect(path, toolchain)
+    assert len(result.tags.common["title"]) == MAX_TAG_CHARS
+    assert all(len(v) <= MAX_TAG_CHARS for vs in result.tags.raw.values() for v in vs)
+
+
+def test_ffprobe_fills_common_tags_mutagen_did_not_provide(fixtures, tmp_path, toolchain):
+    from mutagen.id3 import TSSE
+    from mutagen.wave import WAVE
+
+    path = _copy(fixtures, tmp_path, "tagged.wav")  # RIFF INFO: title, artist, album
+    wav = WAVE(path)
+    wav.add_tags()
+    wav.tags.add(TSSE(encoding=3, text=["some encoder"]))  # ID3 with no common frames
+    wav.save()
+    result = inspect(path, toolchain)
+    assert result.tags.common["title"] == "Test Tone"
+    assert result.tags.raw["TSSE"] == ["some encoder"]

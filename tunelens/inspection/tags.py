@@ -5,6 +5,7 @@ from pathlib import Path
 import mutagen
 from mutagen.aac import AAC
 from mutagen.aiff import AIFF
+from mutagen.apev2 import APETextValue
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
 from mutagen.monkeysaudio import MonkeysAudio
@@ -67,10 +68,10 @@ _PARSERS: dict[str, list] = {
 }
 
 
-def _text(value) -> str:
+def tag_text(value) -> str:
     if isinstance(value, bytes):
         return f"<binary, {len(value)} bytes>"
-    if isinstance(value, tuple):  # MP4 track/disc numbers: (number, total)
+    if isinstance(value, tuple) and len(value) == 2:  # MP4 track/disc: (number, total)
         number, total = value
         return f"{number}/{total}" if total else str(number)
     return str(value)[:MAX_TAG_CHARS]
@@ -81,6 +82,8 @@ def _values(value) -> list:
         return [value.data]
     if hasattr(value, "text"):  # ID3 text frames
         return list(value.text)
+    if isinstance(value, APETextValue):  # APEv2 multi-values are NUL-separated inside
+        return list(value)
     if isinstance(value, list):
         return value
     return [value]
@@ -88,7 +91,7 @@ def _values(value) -> list:
 
 def _raw(tags) -> dict[str, list[str]]:
     # .keys() is required: Mutagen's VComment is a list of (key, value) pairs.
-    return {str(key): [_text(v) for v in _values(tags[key])] for key in tags.keys()}  # noqa: SIM118
+    return {str(key): [tag_text(v) for v in _values(tags[key])] for key in tags.keys()}  # noqa: SIM118
 
 
 def _common(tags) -> dict[str, str]:
@@ -100,7 +103,7 @@ def _common(tags) -> dict[str, str]:
         lookup = {key: tags.get(key) for key in COMMON_KEYS}
     common = {}
     for key, value in lookup.items():
-        texts = [_text(v) for v in _values(value)] if value is not None else []
+        texts = [tag_text(v) for v in _values(value)] if value is not None else []
         if any(texts):
             common[key] = "; ".join(t for t in texts if t)
     return common

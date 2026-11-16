@@ -8,7 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from tunelens.inspection.streams import probe
-from tunelens.inspection.tags import read_tags
+from tunelens.inspection.tags import read_tags, tag_text
 from tunelens.model import AudioProperties, FileInfo, Inspection, Problem, Tags
 from tunelens.toolchain import Toolchain
 
@@ -62,14 +62,19 @@ def inspect(path: Path | str, toolchain: Toolchain) -> Inspection:
     audio, problems = probed.audio, probed.problems
     common, raw, bitrate_mode, tag_problems = read_tags(path, audio.container)
     problems += tag_problems
-    if not common and not raw and probed.tags:
-        # Mutagen found nothing, but FFprobe reads more tag forms (e.g. RIFF INFO in WAV).
-        common = {
-            ours: probed.tags[theirs]
-            for theirs, ours in _FFPROBE_KEYS.items()
-            if probed.tags.get(theirs)
-        }
-        raw = {f"ffprobe:{k}": [v] for k, v in probed.tags.items()}
+    # Tags prefer Mutagen; FFprobe fills only the common keys Mutagen lacks, because it
+    # reads tag forms Mutagen doesn't (e.g. RIFF INFO in WAV). Raw keys say where they came from.
+    fallback = {
+        ours: tag_text(probed.tags[theirs])
+        for theirs, ours in _FFPROBE_KEYS.items()
+        if probed.tags.get(theirs) and ours not in common
+    }
+    common = common | fallback
+    if raw:
+        reverse = {ours: theirs for theirs, ours in _FFPROBE_KEYS.items()}
+        raw = raw | {f"ffprobe:{reverse[k]}": [v] for k, v in fallback.items()}
+    else:
+        raw = {f"ffprobe:{k}": [tag_text(v)] for k, v in probed.tags.items()}
     if bitrate_mode and audio.bitrate_mode is None:
         audio = replace(audio, bitrate_mode=bitrate_mode)
 
