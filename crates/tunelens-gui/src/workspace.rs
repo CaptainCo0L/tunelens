@@ -6,19 +6,35 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Context, Div, Entity, ExternalPaths, FocusHandle, Focusable, FontWeight,
+    Action, App, Context, Div, Entity, ExternalPaths, FocusHandle, Focusable, FontWeight,
     PathPromptOptions, ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window,
     actions, div, prelude::*, px, uniform_list,
 };
-use tunelens::present::{self, Verdict, format as f};
-use tunelens::session::{AnalyzeError, FileState, Session, Status};
+use tunelens::present::{self, Tone, Verdict, format as f};
+use tunelens::session::{AnalyzeError, ExportError, FileState, Session, Status};
 use tunelens::toolchain::Toolchain;
 
 use crate::report_view;
 use crate::text_input::TextInput;
 use crate::theme::Theme;
 
-actions!(tunelens, [Escape]);
+actions!(
+    tunelens,
+    [
+        Escape,
+        SelectPrevious,
+        SelectNext,
+        FocusFilter,
+        AnalyzeAll,
+        Export,
+        OpenFolder
+    ]
+);
+
+/// Show the report tab at this index into `TABS`.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = tunelens, no_json)]
+pub struct ShowTab(pub usize);
 
 /// How often the window applies background results while the session is busy.
 const POLL: Duration = Duration::from_millis(30);
@@ -32,7 +48,8 @@ pub struct Workspace {
     filter: Entity<TextInput>,
     list: UniformListScrollHandle,
     polling: bool,
-    notice: Option<SharedString>,
+    /// A message that replaces the status line until the next action that sets one.
+    notice: Option<(SharedString, Tone)>,
     focus: FocusHandle,
 }
 
@@ -59,12 +76,13 @@ impl Workspace {
         .map(|(name, _)| name)
         .collect();
         let notice = (!missing.is_empty()).then(|| {
-            format!(
+            caution(format!(
                 "{} not found: TuneLens can show tags, but can't measure audio.",
                 missing.join(" and ")
-            )
-            .into()
+            ))
         });
+        let focus = cx.focus_handle();
+        window.focus(&focus);
         Self {
             session: Session::new(toolchain),
             selected: 0,
@@ -73,7 +91,7 @@ impl Workspace {
             list: UniformListScrollHandle::new(),
             polling: false,
             notice,
-            focus: cx.focus_handle(),
+            focus,
         }
     }
 
@@ -210,21 +228,75 @@ impl Workspace {
     fn analyze_all(&mut self, cx: &mut Context<Self>) {
         self.notice = match self.session.analyze_all() {
             Ok(()) => None,
-            Err(AnalyzeError::Busy) => Some("Already analyzing.".into()),
+            Err(AnalyzeError::Busy) => Some(caution("Already analyzing.")),
             Err(AnalyzeError::NothingPending) => {
-                Some("Everything in this library is already analyzed.".into())
+                Some(caution("Everything in this library is already analyzed."))
             }
         };
         self.poll_while_busy(cx);
         cx.notify();
     }
 
-    /// Esc: clear the filter if there is one, otherwise cancel a running batch.
-    fn escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<Self>) {
+    /// Ask where to save, then export there.
+    fn export_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let answer = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Export here".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = answer.await
+                && let Some(dir) = paths.into_iter().next()
+            {
+                this.update(cx, |this, cx| this.export_to(&dir, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Write every analyzed report to a new JSON file in `dir`, and say how it went.
+    pub fn export_to(&mut self, dir: &Path, cx: &mut Context<Self>) {
+        self.notice = Some(match self.session.export(dir) {
+            Ok((path, n)) => (
+                format!(
+                    "Saved {} {} to {}",
+                    f::thousands(n as u64),
+                    if n == 1 { "report" } else { "reports" },
+                    path.display()
+                )
+                .into(),
+                Tone::Signal,
+            ),
+            Err(ExportError::NothingAnalyzed) => {
+                caution("Nothing analyzed yet, so there's nothing to export.")
+            }
+            Err(ExportError::Io(e)) => (format!("Couldn't export: {e}").into(), Tone::Over),
+        });
+        cx.notify();
+    }
+
+    /// Esc: clear the filter if there is one. Otherwise leave the filter, and cancel a
+    /// running batch.
+    fn escape(&mut self, _: &Escape, window: &mut Window, cx: &mut Context<Self>) {
         if !self.filter.read(cx).content.is_empty() {
             self.filter.update(cx, |input, cx| input.clear(cx));
         } else {
+            window.focus(&self.focus);
             self.cancel(cx);
+        }
+    }
+
+    /// Up/Down: move the selection through the files the filter shows.
+    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let visible = self.visible(cx);
+        let next = match visible.iter().position(|&i| i == self.selected) {
+            Some(row) if forward => visible.get(row + 1),
+            Some(row) => row.checked_sub(1).and_then(|r| visible.get(r)),
+            None => visible.first(),
+        };
+        if let Some(&index) = next {
+            self.select(index, cx);
         }
     }
 
@@ -290,6 +362,10 @@ impl Workspace {
                 button("Open file", "Open file…", theme, false).on_click(
                     cx.listener(|this, _, window, cx| this.open_dialog(false, window, cx)),
                 ),
+            )
+            .child(
+                button("Export", "Export…", theme, false)
+                    .on_click(cx.listener(|this, _, window, cx| this.export_dialog(window, cx))),
             )
             .child(
                 if matches!(self.session.status(), Status::Analyzing { .. }) {
@@ -537,11 +613,12 @@ impl Workspace {
 
     fn status_bar(&self, theme: &Theme) -> impl IntoElement {
         let (text, color) = match &self.notice {
-            Some(notice) => (notice.to_string(), theme.caution),
+            Some((notice, tone)) => (notice.to_string(), theme.tone(*tone)),
             None => (self.status_text(), theme.mute),
         };
+        let selector = format!("status {text}");
         div()
-            .debug_selector(|| "status".into())
+            .debug_selector(move || selector)
             .flex()
             .items_center()
             .px_4()
@@ -593,6 +670,10 @@ struct Row {
     rate: String,
 }
 
+fn caution(text: impl Into<SharedString>) -> (SharedString, Tone) {
+    (text.into(), Tone::Caution)
+}
+
 /// "1 file", "22 files".
 fn files(n: usize) -> String {
     format!(
@@ -620,6 +701,17 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             .key_context("Workspace")
             .on_action(cx.listener(Self::escape))
+            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.step(false, cx)))
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(true, cx)))
+            .on_action(cx.listener(|this, ShowTab(n): &ShowTab, _, cx| this.show_tab(*n, cx)))
+            .on_action(cx.listener(|this, _: &FocusFilter, window, cx| {
+                window.focus(&this.filter.focus_handle(cx));
+            }))
+            .on_action(cx.listener(|this, _: &AnalyzeAll, _, cx| this.analyze_all(cx)))
+            .on_action(cx.listener(|this, _: &Export, window, cx| this.export_dialog(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &OpenFolder, window, cx| this.open_dialog(true, window, cx)),
+            )
             .size_full()
             .flex()
             .flex_col()

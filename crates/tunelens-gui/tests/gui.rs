@@ -212,3 +212,117 @@ fn the_filter_narrows_the_library_and_escape_clears_it() {
         "the five tone.* files"
     );
 }
+
+// ---------- export ----------
+
+#[test]
+fn export_saves_the_analyzed_reports_and_says_where() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let out = tempfile::tempdir().unwrap();
+    let (view, cx) = window_on(&path);
+    assert!(drawn(cx, "button Export"));
+    view.update(cx, |workspace, cx| workspace.export_to(out.path(), cx));
+    cx.run_until_parked();
+    let saved: Vec<_> = std::fs::read_dir(out.path())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(saved.len(), 1, "one report file");
+    let json = std::fs::read_to_string(&saved[0]).unwrap();
+    assert!(json.contains("tone.flac"));
+    assert!(drawn(
+        cx,
+        selector(format!("status Saved 1 report to {}", saved[0].display()))
+    ));
+}
+
+#[test]
+fn export_with_nothing_analyzed_says_so_and_writes_nothing() {
+    let Some(_) = common::fixtures() else {
+        return;
+    };
+    let empty = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let (view, cx) = window_on(empty.path());
+    view.update(cx, |workspace, cx| workspace.export_to(out.path(), cx));
+    cx.run_until_parked();
+    assert!(drawn(
+        cx,
+        "status Nothing analyzed yet, so there's nothing to export."
+    ));
+    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
+}
+
+// ---------- keyboard ----------
+
+#[test]
+fn number_keys_switch_tabs() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    assert!(!drawn(cx, "section File"));
+    cx.simulate_keystrokes("2");
+    cx.run_until_parked();
+    assert!(drawn(cx, "section File"), "2 opens Details");
+    cx.simulate_keystrokes("4");
+    cx.run_until_parked();
+    assert!(
+        drawn(cx, "observation lossless.high_resolution"),
+        "4 opens Observations"
+    );
+}
+
+#[test]
+fn down_selects_and_analyzes_the_next_file() {
+    let Some(dir) = common::fixtures() else {
+        return;
+    };
+    let second = tunelens::library::scan(dir)
+        .nth(1)
+        .expect("two fixtures")
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let headline = selector(format!("headline {second}"));
+    let (_, cx) = window_on(dir);
+    assert!(!drawn(cx, headline));
+    cx.simulate_keystrokes("down");
+    view_settle(cx);
+    assert!(drawn(cx, headline), "{second} shown after Down");
+}
+
+#[test]
+fn r_analyzes_everything() {
+    let Some(dir) = common::fixtures() else {
+        return;
+    };
+    let (_, cx) = window_on(dir);
+    assert!(!drawn(cx, "marker ! garbage.mp3"));
+    cx.simulate_keystrokes("r");
+    view_settle(cx);
+    assert!(drawn(cx, "marker ! garbage.mp3"));
+}
+
+#[test]
+fn slash_focuses_the_filter_and_typed_letters_go_into_it() {
+    let Some(dir) = common::fixtures() else {
+        return;
+    };
+    let names: Vec<String> = tunelens::library::scan(dir)
+        .map(|p| p.file_name().unwrap().to_string_lossy().to_lowercase())
+        .collect();
+    let (_, cx) = window_on(dir);
+    // "r" and "2" are shortcuts outside the filter; inside it they are text.
+    cx.simulate_keystrokes("/ r 2");
+    cx.run_until_parked();
+    let matching = names.iter().filter(|n| n.contains("r2")).count();
+    assert!(
+        drawn(cx, selector(format!("count {matching} of {}", names.len()))),
+        "the filter holds \"r2\""
+    );
+    assert!(!drawn(cx, "section File"), "2 didn't switch tabs");
+}

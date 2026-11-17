@@ -5972,6 +5972,7 @@ name = "tunelens-gui"
 version = "0.2.0"
 dependencies = [
  "gpui",
+ "tempfile",
  "tunelens",
  "unicode-segmentation",
 ]

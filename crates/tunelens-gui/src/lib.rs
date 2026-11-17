@@ -30,4 +30,17 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("end", End, input),
         KeyBinding::new("escape", workspace::Escape, None),
     ]);
+    use workspace::*;
+    // Arrows and Ctrl/Cmd+O work everywhere, the filter included; single keys only outside
+    // it, where they'd otherwise be typed. (`!TextInput` checks the whole focus path.)
+    let outside_filter = Some("Workspace && !TextInput");
+    cx.bind_keys([
+        KeyBinding::new("up", SelectPrevious, None),
+        KeyBinding::new("down", SelectNext, None),
+        KeyBinding::new("secondary-o", OpenFolder, None),
+        KeyBinding::new("/", FocusFilter, outside_filter),
+        KeyBinding::new("r", AnalyzeAll, outside_filter),
+        KeyBinding::new("e", Export, outside_filter),
+    ]);
+    cx.bind_keys((0..6).map(|n| KeyBinding::new(&(n + 1).to_string(), ShowTab(n), outside_filter)));
 }
