@@ -454,6 +454,20 @@ Changing a field's meaning or removing it bumps the `schema_version` major. Addi
 
 Measured on this machine (Windows, 16 logical cores, FFmpeg 9.0), 5-minute stereo FLAC: Python 1.92 s per report, Rust 1.11 s, of which FFmpeg's decode + true peak is ~0.95 s. TuneLens's own analysis went from 1.02 s to ~0.16 s. Library of 16 one-minute tracks: 4.13 s one at a time, 1.19 s with analyze-all (3.5×).
 
+### Desktop app (ADR 0004; plan in [docs/plans/gui-gpui.md](docs/plans/gui-gpui.md))
+
+Windows first; Linux and macOS packaging wait.
+
+- [x] Workspace split: `tunelens` (engine, `batch`, `Session`, `present`), `tunelens-cli`, `tunelens-gui`.
+- [x] GPUI app: library list, headline and meter bridge, spectrum with cutoff marker, all six tabs, open dialogs and drag and drop, filter, analyze all with cancel, export, keyboard shortcuts.
+- [x] FFmpeg found beyond PATH (beside the exe, winget, Scoop, Chocolatey); a missing FFmpeg says how to install it.
+- [x] Portable Windows zip (`scripts/package-windows.ps1`); FFmpeg found, not bundled.
+- [x] Builds, passes the tests and renders on Linux (WSL), except 3 golden tests that pin FFmpeg 9.0. Not packaged.
+- [ ] Precompiled shaders in release builds (needs the Windows SDK's `fxc.exe`; runtime shaders work meanwhile).
+- [ ] App icon and version info in the Windows exe.
+- [ ] Linux packaging.
+- [ ] macOS: Metal build, `.app` bundle, signing.
+
 ### v0.2 — Advanced signal analysis
 
 - [x] FFT spectrum (third-octave bars in the Signal tab).
@@ -482,7 +496,7 @@ Measured on this machine (Windows, 16 logical cores, FFmpeg 9.0), 5-minute stere
 - [ ] Cross-platform CI (Linux, Windows, macOS).
 - [ ] Performance profiling on a 10,000-file library.
 - [ ] Documentation and examples.
-- [ ] Packaged releases.
+- [ ] Packaged releases (Windows zip done; Linux and macOS to come).
 - [ ] Accessibility review of the desktop app (contrast, keyboard-only use, screen readers).
 
 ## 13. Installation and Development
