@@ -5971,6 +5971,7 @@ dependencies = [
 name = "tunelens-gui"
 version = "0.2.0"
 dependencies = [
+ "embed-resource",
  "gpui",
  "libc",
  "tempfile",

@@ -464,7 +464,7 @@ Windows first; Linux and macOS packaging wait.
 - [x] Portable Windows zip (`scripts/package-windows.ps1`); FFmpeg found, not bundled.
 - [x] Builds, passes the tests and renders on Linux (WSL), except 3 golden tests that pin FFmpeg 9.0. Not packaged.
 - [ ] Precompiled shaders in release builds (needs the Windows SDK's `fxc.exe`; runtime shaders work meanwhile).
-- [ ] App icon and version info in the Windows exe.
+- [x] App icon and version info in the Windows exe (`crates/tunelens-gui/resources/make_icon.py` draws it).
 - [ ] Linux packaging.
 - [ ] macOS: Metal build, `.app` bundle, signing.
 
