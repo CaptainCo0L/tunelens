@@ -77,7 +77,7 @@ fn measure_file(
     if toolchain.ffmpeg.is_none() {
         problems.push(Problem::new(
             "toolchain",
-            "ffmpeg not found on PATH; signal not measured",
+            "ffmpeg not found; signal not measured",
         ));
         return (None, None);
     }

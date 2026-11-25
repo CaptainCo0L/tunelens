@@ -4,6 +4,7 @@
 //! after which the process is killed. See ADR 0002.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -39,13 +40,50 @@ pub fn media_url(path: &Path) -> String {
     format!("file:{}", absolute.display())
 }
 
-fn on_path(name: &str) -> Option<PathBuf> {
-    let exe = if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.to_owned()
-    };
-    std::env::split_paths(&std::env::var_os("PATH")?)
+/// Folders to look for FFmpeg in, in order: beside the app (a copy the user put there), PATH,
+/// then where Windows package managers install it. The last matter for a GUI started from
+/// Explorer, whose PATH may predate the install. Variables that aren't set add nothing, so
+/// elsewhere this is just PATH.
+fn search_dirs(exe_dir: Option<&Path>, env: &impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = exe_dir.map(Path::to_path_buf).into_iter().collect();
+    if let Some(path) = env("PATH") {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    let var = |key: &str| env(key).map(PathBuf::from);
+    if let Some(local) = var("LOCALAPPDATA") {
+        let winget = local.join("Microsoft").join("WinGet");
+        dirs.push(winget.join("Links"));
+        // Packages\<id>_<source>\<archive folder>\bin, e.g. Gyan.FFmpeg's ffmpeg-9.0-full_build.
+        let packages = std::fs::read_dir(winget.join("Packages"))
+            .into_iter()
+            .flatten();
+        for package in packages.flatten() {
+            if package
+                .file_name()
+                .to_string_lossy()
+                .to_lowercase()
+                .contains("ffmpeg")
+            {
+                let builds = std::fs::read_dir(package.path()).into_iter().flatten();
+                dirs.extend(builds.flatten().map(|build| build.path().join("bin")));
+            }
+        }
+    }
+    if let Some(files) = var("ProgramFiles") {
+        dirs.push(files.join("WinGet").join("Links"));
+    }
+    if let Some(profile) = var("USERPROFILE") {
+        dirs.push(profile.join("scoop").join("shims"));
+    }
+    if let Some(data) = var("ProgramData") {
+        dirs.push(data.join("chocolatey").join("bin"));
+    }
+    dirs
+}
+
+fn find(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    let exe = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    dirs.iter()
         .map(|dir| dir.join(&exe))
         .find(|candidate| candidate.is_file())
 }
@@ -67,7 +105,16 @@ impl Toolchain {
     }
 
     pub fn detect() -> Self {
-        Self::new(on_path("ffprobe"), on_path("ffmpeg"))
+        let exe = std::env::current_exe().ok();
+        Self::detect_in(exe.as_deref().and_then(Path::parent), |key| {
+            std::env::var_os(key)
+        })
+    }
+
+    /// `detect` with the app's folder and the environment given, for tests.
+    pub fn detect_in(exe_dir: Option<&Path>, env: impl Fn(&str) -> Option<OsString>) -> Self {
+        let dirs = search_dirs(exe_dir, &env);
+        Self::new(find("ffprobe", &dirs), find("ffmpeg", &dirs))
     }
 
     /// Run a tool with a timeout; stdout and stderr are drained on their own threads so a

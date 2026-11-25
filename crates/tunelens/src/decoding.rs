@@ -71,7 +71,7 @@ pub fn decode<'a>(
     let ffmpeg = toolchain
         .ffmpeg
         .as_ref()
-        .ok_or_else(|| DecodeError::new("ffmpeg not found on PATH", None))?;
+        .ok_or_else(|| DecodeError::new("ffmpeg not found", None))?;
     let (channels_arg, rate_arg) = (channels.to_string(), sample_rate.to_string());
     let mut child = Command::new(ffmpeg)
         .args([

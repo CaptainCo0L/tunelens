@@ -121,7 +121,9 @@ fn analyze(files: &[PathBuf], progress: bool) -> Vec<Report> {
         ("ffmpeg", &toolchain.ffmpeg),
     ] {
         if path.is_none() {
-            eprintln!("tunelens: {name} not found on PATH: reports will be incomplete.");
+            eprintln!(
+                "tunelens: {name} not found: reports will be incomplete. Install FFmpeg (on Windows: winget install Gyan.FFmpeg)."
+            );
         }
     }
     let mut done: HashMap<PathBuf, Report> = HashMap::with_capacity(files.len());

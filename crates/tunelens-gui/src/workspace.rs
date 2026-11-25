@@ -77,7 +77,7 @@ impl Workspace {
         .collect();
         let notice = (!missing.is_empty()).then(|| {
             caution(format!(
-                "{} not found: TuneLens can show tags, but can't measure audio.",
+                "{} not found: TuneLens can show tags, but can't measure audio. Install FFmpeg (winget install Gyan.FFmpeg), then restart TuneLens.",
                 missing.join(" and ")
             ))
         });

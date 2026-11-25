@@ -1,5 +1,8 @@
 //! tunelens-gui [PATH]   the desktop app, optionally opening a library folder or file
 
+// Release builds open no console window beside the app; debug builds keep it for logs.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use gpui::{
     App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size,
 };

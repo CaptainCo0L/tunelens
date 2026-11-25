@@ -97,7 +97,7 @@ fn text(v: Option<&Value>) -> Option<String> {
 
 pub fn probe(path: &Path, toolchain: &Toolchain, size_bytes: u64) -> Probe {
     let Some(ffprobe) = &toolchain.ffprobe else {
-        return Probe::failed(Problem::new("toolchain", "ffprobe not found on PATH"));
+        return Probe::failed(Problem::new("toolchain", "ffprobe not found"));
     };
     let url = media_url(path);
     let args = [
