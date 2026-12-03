@@ -1,0 +1,17 @@
+[package]
+name = "tunelens"
+description = "Inspect audio files and music libraries: what can be measured, what it may indicate, and what cannot be known from the file alone."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+chrono.workspace = true
+lofty.workspace = true
+rustfft.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+walkdir.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,14 +1,14 @@
 # TuneLens — Project Specification
 
-> A terminal-only application for inspecting music files, understanding their technical properties, analyzing decoded audio, and auditing music-library quality.
+> A desktop app and command-line tool for inspecting music files, understanding their technical properties, analyzing decoded audio, and auditing music-library quality.
 
 - **Project name:** TuneLens
 - **Version:** 0.2.0 (unreleased)
-- **Project type:** Terminal User Interface (TUI)
+- **Project type:** Desktop app (GPUI, in progress) and command-line tool
 - **Primary language:** Rust (edition 2024). Rewritten from Python; see [ADR 0003](docs/adr/0003-rewrite-in-rust-with-ratatui.md).
 - **Target platforms:** Linux, Windows, macOS
-- **Interface:** Keyboard-driven terminal application
-- **Status:** v0.2 analysis complete in Rust, matching the Python version's reports on every fixture (`tests/golden/`). Spectrogram view open. 82 tests, built test-first.
+- **Interface:** `tunelens inspect` / `tunelens audit` commands now; a GPUI desktop app is being built ([ADR 0004](docs/adr/0004-gpui-desktop-app-and-cli-commands.md), [plan](docs/plans/gui-gpui.md)).
+- **Status:** v0.2 analysis complete in Rust, matching the Python version's reports on every fixture (`tests/golden/`). The terminal UI is retired in favour of CLI commands; the desktop app is next. Spectrogram view open. 103 tests, built test-first.
 
 Companion documents:
 
@@ -33,7 +33,7 @@ TuneLens keeps **measurements** (deterministic, labelled values) separate from *
 
 ### Primary goals
 
-- Provide a modern, keyboard-first terminal interface.
+- Provide a native desktop interface, keyboard- and mouse-friendly, and command-line commands for scripts.
 - Inspect individual audio files and whole libraries.
 - Display container and stream properties and all embedded tags.
 - Analyze decoded audio without modifying the source file.
@@ -54,7 +54,8 @@ TuneLens keeps **measurements** (deterministic, labelled values) separate from *
 | Layer | Technology | Responsibility |
 |---|---|---|
 | Language | Rust | Application logic |
-| TUI | ratatui + crossterm | Layout, lists, tables, tabs, keyboard input |
+| Desktop app | GPUI (in progress) | Windows, library list, report tabs, meters and spectrum drawn on the GPU |
+| Command line | clap | `inspect` and `audit` subcommands, help, argument errors |
 | Tags | lofty | ID3, FLAC, MP4, Vorbis, APE, RIFF INFO tags |
 | Stream properties | FFprobe (subprocess) | Container, codec, stream and format properties, artwork |
 | Decoding, loudness, true peak | FFmpeg (subprocess, `ebur128` in the same pass) | Decode any supported codec to PCM for measurement |
@@ -195,51 +196,71 @@ A spectral cutoff can come from mastering, recording equipment, source material 
 
 Every report includes the schema version, TuneLens version, generation timestamp (UTC, ISO 8601), file path, measurements and their settings, observations, problems, and tool versions (§8).
 
-## 6. TUI Design
+## 6. Interface Design
 
-Clean, compact, keyboard-driven.
+Built around the vocabulary of studio hardware: a meter bridge and a spectrum analyser, not a form of key/value rows. What every front end says, and in which tone, comes from one module, `present` (§7); each front end only decides how it looks.
 
-### Main screen
+### Visual language
+
+- **Colour encodes level and state only.** Teal `#4FB3A9` is signal within range; amber `#E3B341` is near full scale (−6 to 0 dBFS) or a warning; red `#E5534B` is over full scale or a problem. Labels are grey `#8A8F98`, rules `#3A3F47`, the selection `#2D4F67`. `present` names these as tones (`Signal`, `Caution`, `Over`, `Mute`); each front end maps them to colours.
+- **Values carry the weight, labels stay quiet.** Bold is for the file name and values; labels are grey; everything is sentence case. Severities are coloured words (`warning`, `info`, `problem`), not capitalised badges.
+- **One bold element: the meter bridge.** Sample peak, true peak, RMS and integrated loudness share one dBFS scale with safe/near/over zones, coloured cell by cell. A true peak past 0 turns red exactly where it goes over, beside a sample peak that stops at 0: the spec's "sample peak is not true peak" made visible.
+- **The spectrum shows its wall.** Third-octave bands drawn as columns over a frequency axis; when content stops early, an amber marker runs down the band where it stops.
+- **Plain language first, IDs second.** Observations are titled for a listener ("Clipping", "Mono stored as stereo"); the rule ID stays alongside, quieter, for reports and search.
+- **No placeholders as content.** A file with no readable audio says so in one sentence instead of a row of dashes; empty states say what to do next.
+
+### Command line
 
 ```text
-┌─────────────────────────────── TUNELENS ───────────────────────────────┐
-│ Music Library Inspector                              [?] Help          │
-├────────────────────────────────────────────────────────────────────────┤
-│ Library: /music                              1,204 files · 3 problems  │
-├──────────────────────────────┬─────────────────────────────────────────┤
-│ LIBRARY                      │ SELECTED FILE                           │
-│                              │                                         │
-│ ✓ 01 Example Track.flac      │ Title:        Example Track             │
-│ ✓ 02 Another Track.flac      │ Artist:       Example Artist            │
-│ ! 03 Broken File.mp3         │ Album:        Example Album             │
-│ · 04 Not Yet Analyzed.m4a    │                                         │
-│                              │ Container:    FLAC                      │
-│                              │ Sample rate:  96 kHz                    │
-│                              │ Bit depth:    24-bit                    │
-│                              │ Channels:     2 (stereo)                │
-│                              │ Duration:     04:32                     │
-├──────────────────────────────┴─────────────────────────────────────────┤
-│ [1] Overview [2] Tags [3] Signal [4] Observations [5] Raw [6] Audit    │
-├────────────────────────────────────────────────────────────────────────┤
-│ Analyzing 212/1204 · 03 Broken File.mp3                    Esc: Cancel │
-│ O Open  D Library  R Analyze  E Export  / Filter  ? Help  Q Quit       │
-└────────────────────────────────────────────────────────────────────────┘
+$ tunelens inspect clipped.wav
+clipped.wav
+PCM   16-bit   48 kHz   mono   00:01.00   768 kb/s
+
+Levels
+                -48    -36      -24 -18 -12  -6   0
+  Sample peak   █████████████████████████████████▉··  0.00 dBFS
+  True peak     █████████████████████████████████▉··  0.0 dBTP
+  RMS           ████████████████████████████████▊│··  -1.54 dBFS
+  Loudness      ████████████████████████████████▉│··  -1.4 LUFS
+  Crest factor 1.5 dB    Loudness range 0.0 LU    Full-scale run 13
+
+Spectrum
+  Content reaches the format's 24 kHz limit.
+
+Observations
+  warning  Clipping                         signal.full_scale_runs
+  info     Title, artist or album missing   tags.missing_common
+  info     No embedded artwork              tags.no_artwork
 ```
 
-### Tabs
+| Command | Output |
+|---|---|
+| `tunelens inspect PATH...` | Per file: headline, set tags, meters, spectrum note, observations. Folders are searched. |
+| `tunelens audit DIR` | Counts by codec, sample rate and observation, then the files that need attention (`▲` warning, `!` problem). Analyzes on every core, with progress on stderr when it's a terminal. |
+| `--json` | Reports instead: `inspect` prints an object for a single file argument and an array otherwise; `audit` always an array. |
+| `--fail-on warning\|problem` | Exit code 1 when any file reaches that level, for scripts and CI. |
+| `--color auto\|always\|never` | `auto` colours only a terminal, and honours `NO_COLOR`. |
 
-1. **Overview**: file summary and core stream properties.
-2. **Tags**: common tags, artwork and lyrics.
-3. **Signal**: measurements; spectrum/spectrogram from v0.2.
-4. **Observations**: observations and their limitations, plus any problems.
-5. **Raw Tags**: every tag frame as stored.
-6. **Audit**: library-wide results, filters and aggregate statistics.
+Exit codes: 0 done, 1 `--fail-on` reached, 2 bad arguments, a missing path, or no supported audio. Tag values and file names pass through `format::clean`, so control characters show as `�` instead of reaching the terminal.
+
+### Desktop app (in progress)
+
+A GPUI window: the library list on the left (marker, name, codec, rate; filterable), the report tabs on the right, the meter bridge and spectrum drawn on the GPU. Open a folder or file from a native dialog, by dropping it on the window, or as `tunelens-gui PATH`. Library markers: `✓` nothing beyond info, `▲` has a warning, `!` has a problem (TuneLens couldn't read something). See [the plan](docs/plans/gui-gpui.md).
+
+### Tabs (desktop app)
+
+1. **Overview**: what the file is in one line, the meter bridge, the spectrum, and every observation by its plain-language title.
+2. **Details**: every property and measurement, grouped (File, Stream, Levels, Channels, Silence, Spectrum, Decoding, Loudness).
+3. **Tags**: common tags and artwork.
+4. **Observations**: each observation with why it matters, what was seen, and its limitations; problems first.
+5. **Raw tags**: every tag item under its format's own key name.
+6. **Audit**: library-wide counts by codec, sample rate and observation.
 
 ### Interaction principles
 
-- Keyboard-first; every action has a key shown in the footer.
-- Analysis runs in Textual workers; the UI never blocks.
-- Batch analysis shows progress and can be cancelled with `Esc`.
+- Keyboard and mouse both work throughout; every action has a key.
+- Analysis runs on worker threads (one per CPU core for analyze-all); the UI never blocks.
+- Batch analysis shows progress and can be cancelled.
 - Problems are shown in place, with what failed and what still worked.
 - No destructive actions in the initial release.
 - The UI only renders reports; it computes nothing (§7).
@@ -250,14 +271,17 @@ The design aims for a few **deep modules**: small interfaces with a lot of behav
 
 ### Layout
 
+A Cargo workspace. The engine crate has no UI dependencies; each front end is its own crate (see `docs/plans/gui-gpui.md`).
+
 ```text
-src/
-├── main.rs            CLI: `tunelens [PATH]`, `tunelens --json PATH...`
-├── app.rs             ratatui App: state, keys, worker threads, drawing
-├── ui/                Report panes as rows of text; renders only
-│   └── format.rs        value formatting; strips control characters
-│
-├── report.rs          Report + build_report()  ← the UI's one entry point
+crates/tunelens-cli/   binary `tunelens`
+├── src/main.rs        `tunelens inspect` / `tunelens audit` (clap); exit codes
+├── src/text.rs        plain-text adapter for `present`: meter bars, ANSI colour
+└── tests/cli.rs       runs the binary (shares the engine's fixture recipes)
+crates/tunelens/src/   the engine (library crate `tunelens`)
+├── session.rs         Session: a library analyzed in the background  ← front ends' entry point
+├── batch.rs           analyze_all(): many files on every core
+├── report.rs          Report + build_report()  ← one file, end to end
 ├── library.rs         scan()
 ├── toolchain.rs       Toolchain: locate tools, versions, run with timeout
 ├── inspection/        inspect(): path → Inspection
@@ -267,22 +291,28 @@ src/
 ├── measurement/       measure(): SampleStream → SignalMeasurements
 │   └── spectrum.rs      FFT bands and cutoff (internal)
 ├── assessment.rs      assess(): evidence → Vec<Observation>; rules table
-└── export.rs          strict JSON
-tests/
+├── export.rs          strict JSON
+└── present/           a report as view data (words, numbers, tones) for any front end
+    └── format.rs        value formatting; strips control characters
+crates/tunelens/tests/
 ├── common/mod.rs      fixture recipes (FFmpeg lavfi), built on first use
+└── measure.rs · inspect.rs · assess.rs · report.rs · batch.rs · session.rs · present.rs · toolchain.rs
+tests/
 ├── golden/            the Python v0.2 reports: the reference
-└── measure.rs · inspect.rs · assess.rs · report.rs · app.rs · toolchain.rs
+└── fixtures/generated/  built fixtures (gitignored), shared by every crate's tests
 ```
 
 ### Module interfaces
 
 | Module | Interface | Hides | Tested through |
 |---|---|---|---|
+| `session` | `Session::new`, `open`, `focus`, `analyze_all`, `cancel`, `export`, `poll`, `files`, `report`, `status`, `busy`, `settings`, `set_true_peak` (applies to files analyzed afterwards) | Scan and analysis threads, the library generation guard, one batch at a time, file states, dropping stale results | Fixture libraries, driven like a front end |
+| `batch` | `analyze_all(paths, toolchain, settings, workers, cancel, on_report)` | Worker threads, the shared queue, cancel mid-file | Fixtures: each path once, cancel, equal to `build_report()` |
 | `report` | `build_report(path, toolchain, settings, cancel: Option<&AtomicBool>) -> Report` | Ordering of inspect → decode → measure → assess; turning each stage's failure into a problem while later stages still run | Fixture files, end to end, and against `tests/golden/` |
 | `library` | `scan(root) -> impl Iterator<Item = PathBuf>`, lazy | Recursion, extension filter, unreadable entries, symlink loops | Untested by agreement (low risk) |
 | `toolchain` | `Toolchain::detect()`; `.versions()`; `.run(exe, args, timeout) -> ToolResult` | PATH lookup, Windows `.exe`, argument arrays (never a shell), timeout + kill, stderr capture | Real tools; tests skip when absent |
 | `inspection` | `inspect(path, toolchain) -> Inspection` (never fails for a bad file) | lofty content probing, FFprobe JSON, attached-pic filtering, FFprobe filling tags lofty lacks, MP3 bitrate mode | Generated fixture files |
-| `decoding` | `decode(path, toolchain, rate, channels, timeout, cancel) -> Result<Decoded, DecodeError>` (`.stream`, plus `.outcome`: error, decoder messages and loudness, complete once the stream is drained) | FFmpeg arguments and the `ebur128` branch, pipe reading, chunking, kill on timeout or cancel | Through `build_report()` |
+| `decoding` | `decode(path, toolchain, rate, channels, timeout, true_peak, cancel) -> Result<Decoded, DecodeError>` (`.stream`, plus `.outcome`: error, decoder messages and loudness, complete once the stream is drained) | FFmpeg arguments and the `ebur128` branch, pipe reading, chunking, kill on timeout or cancel | Through `build_report()` |
 | `measurement` | `measure(stream, &settings) -> SignalMeasurements` | One pass: levels, same-rail runs, channels, windowed silence, FFT bands, cutoff | Synthetic in-memory streams (no files) |
 | `assessment` | `assess(&inspection, signal, loudness) -> Vec<Observation>` (takes the evidence, not a Report, because a Report contains the observations) | Every rule and its thresholds | Hand-built evidence, table-driven |
 | `export` | `to_json(&report)`, `to_json_array(&[Report])`, `to_value(&report)` | Schema shape, `"-inf"` for infinite levels | Strict parsing in the report tests |
@@ -303,7 +333,7 @@ Reports use a stable, versioned structure. Absent information is `null`, and the
 
 ```json
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "tunelens_version": "0.1.0",
   "generated_at": "2026-11-16T14:03:22Z",
   "tools": { "ffprobe": "7.1", "ffmpeg": "7.1", "mutagen": "1.47.0" },
@@ -334,7 +364,7 @@ Reports use a stable, versioned structure. Absent information is `null`, and the
     "artwork": [ { "type": "front_cover", "mime": "image/jpeg", "width": 1200, "height": 1200 } ]
   },
   "signal": {
-    "settings": { "full_scale_threshold_dbfs": -0.1, "rms_reference": "unweighted, full-scale square = 0 dBFS" },
+    "settings": { "full_scale_threshold_dbfs": -0.1, "true_peak": true, "rms_reference": "unweighted, full-scale square = 0 dBFS" },
     "decoded_frames": 26150400,
     "sample_peak_dbfs": -0.2,
     "rms_dbfs": -14.5,
@@ -359,11 +389,11 @@ A problem looks like `{ "stage": "decode", "message": "ffmpeg exited with code 1
 
 Non-finite levels (digital silence) are exported as the strings `"-inf"`/`"inf"`, because JSON has no infinity and Python's default `-Infinity` output is invalid JSON.
 
-Changing a field's meaning or removing it bumps the `schema_version` major. Adding a field bumps the minor.
+Changing a field's meaning or removing it bumps the `schema_version` major. Adding a field bumps the minor. 1.1 added `loudness`; 1.2 added `signal.settings.true_peak`, and when it is `false`, `loudness.true_peak_dbtp` is `null`.
 
 ## 9. Testing
 
-- **Fixtures are generated, never committed music.** `tests/common/mod.rs` builds them on first use into `tests/fixtures/generated/` (git-ignored), using FFmpeg's `lavfi` sources. Each file is built only if missing, the set is rebuilt when the recipes change, and a format whose encoder the local FFmpeg lacks is skipped. Edge cases:
+- **Fixtures are generated, never committed music.** `crates/tunelens/tests/common/mod.rs` builds them on first use into `tests/fixtures/generated/` (git-ignored), using FFmpeg's `lavfi` sources. Each file is built only if missing, the set is rebuilt when the recipes change, and a format whose encoder the local FFmpeg lacks is skipped. Edge cases:
   - a FLAC with damaged frames (probes fine, decodes with concealment);
   - a non-audio file with an `.mp3` extension;
   - an MP3 renamed to `.flac` (extension mismatch);
@@ -418,11 +448,26 @@ Changing a field's meaning or removing it bumps the `schema_version` major. Addi
 ### Rust rewrite (ADR 0003)
 
 - [x] Engine ported test-first; reports match the Python reference on all 22 fixtures.
-- [x] ratatui UI with the Python version's behaviour, plus analyze-all on one worker per CPU core.
+- [x] ratatui UI with the Python version's behaviour, plus analyze-all on one worker per CPU core. Retired for CLI commands and a GPUI app ([ADR 0004](docs/adr/0004-gpui-desktop-app-and-cli-commands.md)).
+- [x] `tunelens inspect` and `tunelens audit`, with `--json`, `--fail-on` and `--color`.
 - [ ] Raw tags: lofty 0.25's generic view drops items it can't map (e.g. custom `TXXX` frames). Read format-specific tags for a complete raw view.
-- [ ] Prompt with path completion (the open prompt is plain text input).
 
 Measured on this machine (Windows, 16 logical cores, FFmpeg 9.0), 5-minute stereo FLAC: Python 1.92 s per report, Rust 1.11 s, of which FFmpeg's decode + true peak is ~0.95 s. TuneLens's own analysis went from 1.02 s to ~0.16 s. Library of 16 one-minute tracks: 4.13 s one at a time, 1.19 s with analyze-all (3.5×).
+
+### Desktop app (ADR 0004; plan in [docs/plans/gui-gpui.md](docs/plans/gui-gpui.md))
+
+Windows first; Linux and macOS packaging wait.
+
+- [x] Workspace split: `tunelens` (engine, `batch`, `Session`, `present`), `tunelens-cli`, `tunelens-gui`.
+- [x] GPUI app: library list, headline and meter bridge, spectrum with cutoff marker, all six tabs, open dialogs and drag and drop, filter, analyze all with cancel, export, keyboard shortcuts.
+- [x] FFmpeg found beyond PATH (beside the exe, winget, Scoop, Chocolatey); a missing FFmpeg says how to install it.
+- [x] Portable Windows zip (`scripts/package-windows.ps1`); FFmpeg found, not bundled.
+- [x] Builds, passes the tests and renders on Linux (WSL), except 3 golden tests that pin FFmpeg 9.0. Not packaged.
+- [ ] Precompiled shaders in release builds (needs the Windows SDK's `fxc.exe`; runtime shaders work meanwhile).
+- [x] App icon and version info in the Windows exe (`crates/tunelens-gui/resources/make_icon.py` draws it).
+- [x] UI standards applied (the "TuneLens UI Standards" design system, checked against Chrome's Modern Web Guidance): every text pair 4.5:1 and control edges 3:1 in both themes (a unit test checks the palette), a focus ring and Tab order over the toolbar, filter, library and tabs, Enter/Space on controls, ←/→ on tabs, `T` true peak, `Ctrl+Shift+O` open file, a True peak switch, a selection edge, minimum heights, 12px captions, bold only for values.
+- [ ] Linux packaging.
+- [ ] macOS: Metal build, `.app` bundle, signing.
 
 ### v0.2 — Advanced signal analysis
 
@@ -432,7 +477,7 @@ Measured on this machine (Windows, 16 logical cores, FFmpeg 9.0), 5-minute stere
 - [x] DC offset, channel correlation/balance (+ rules).
 - [x] Silence detection (+ `signal.silent`).
 - [x] True peak and integrated loudness via `ebur128`, in the same decode pass (+ `signal.true_peak_over`).
-- [ ] Setting to skip true peak: its 4× oversampling makes decoding ~4.5× slower (0.94 s vs 0.21 s for a 5-min FLAC).
+- [x] Setting to skip true peak (`--no-true-peak`; a toggle in the desktop app). Its 4× oversampling makes decoding ~4.5× slower; end to end, a 5-min FLAC takes 1.28 s with it and 0.71 s without. Loudness is still measured.
 
 ### v0.3 — Library auditing
 
@@ -452,8 +497,8 @@ Measured on this machine (Windows, 16 logical cores, FFmpeg 9.0), 5-minute stere
 - [ ] Cross-platform CI (Linux, Windows, macOS).
 - [ ] Performance profiling on a 10,000-file library.
 - [ ] Documentation and examples.
-- [ ] Packaged releases.
-- [ ] Accessibility and terminal-compatibility review (no-colour mode, narrow terminals).
+- [ ] Packaged releases (Windows zip done; Linux and macOS to come).
+- [ ] Accessibility review of the desktop app (contrast, keyboard-only use, screen readers).
 
 ## 13. Installation and Development
 
@@ -461,16 +506,17 @@ Measured on this machine (Windows, 16 logical cores, FFmpeg 9.0), 5-minute stere
 
 - A Rust toolchain (1.85 or newer).
 - FFmpeg and FFprobe on PATH. Without them TuneLens still shows tags, and reports a problem for everything else.
-- A terminal with Unicode support.
+- For the CLI's meter bars, a terminal with Unicode support.
 
 ### Build and run
 
 ```bash
 cargo build --release
-./target/release/tunelens [PATH]          # the TUI
-./target/release/tunelens --json PATH...  # reports as JSON, no UI
+./target/release/tunelens inspect PATH...        # what each file is
+./target/release/tunelens audit DIR              # a library at a glance
+./target/release/tunelens inspect --json PATH    # reports as JSON
 # or, while developing:
-cargo run --release -- [PATH]
+cargo run --release -p tunelens-cli -- inspect PATH
 ```
 
 `--json` prints one object when given a single file, and an array otherwise (even for a folder holding one file), so the output's shape depends only on the arguments. A missing path, or paths with no supported audio, is an error (exit code 2), not an empty result.
@@ -478,17 +524,18 @@ cargo run --release -- [PATH]
 ### Checks
 
 ```bash
-cargo test                      # builds the fixtures on first run
-cargo clippy --all-targets
-cargo fmt --check
-cargo run --release --example batch_bench -- DIR   # library throughput
+cargo test --workspace          # builds the fixtures on first run
+cargo test -p tunelens          # the engine alone
+cargo clippy --workspace --all-targets
+cargo fmt --all --check
+cargo run --release -p tunelens --example batch_bench -- DIR   # library throughput
 ```
 
 ## 14. Acceptance Criteria
 
 A release is ready when:
 
-- The application launches in a terminal without opening a browser or GUI.
+- The CLI runs without a display; the desktop app needs no browser or web view.
 - Every file in the fixture set produces a report: either complete, or with problems explaining what's missing.
 - Stream properties match FFprobe's output for every fixture.
 - Source files are byte-identical before and after analysis (checked by hash in tests).
@@ -499,13 +546,13 @@ A release is ready when:
 
 ## 15. Key Design Decisions
 
-1. **TUI only.** ratatui is the sole interface.
+1. **A GPUI desktop app and CLI commands.** One interactive interface, plus commands for scripts. [ADR 0004](docs/adr/0004-gpui-desktop-app-and-cli-commands.md).
 2. **Local-first.** No network service for any core feature.
 3. **Observations, not scores.** [ADR 0001](docs/adr/0001-observations-not-a-quality-score.md).
 4. **FFmpeg as subprocess.** [ADR 0002](docs/adr/0002-ffmpeg-as-subprocess-plus-mutagen.md).
-5. **Rust and ratatui, with lofty for tags.** [ADR 0003](docs/adr/0003-rewrite-in-rust-with-ratatui.md).
+5. **Rust, with lofty for tags.** [ADR 0003](docs/adr/0003-rewrite-in-rust-with-ratatui.md).
 6. **Read-only.** Source files are never modified.
-7. **Deep modules, one UI entry point.** The UI calls `build_report()`; analysis stays out of the UI (§7).
+7. **Deep modules, few entry points.** Front ends drive `Session` (or `batch`) and draw `present`'s view data; analysis stays out of them (§7).
 8. **Graceful capability detection.** A missing tool or unsupported codec becomes a problem in the report, never a crash.
 
 ## 16. Future Ideas
@@ -518,7 +565,7 @@ A release is ready when:
 
 ## 17. References
 
-- [ratatui](https://ratatui.rs/) · [crossterm](https://docs.rs/crossterm) · [lofty](https://docs.rs/lofty) · [rustfft](https://docs.rs/rustfft)
+- [GPUI](https://www.gpui.rs/) · [clap](https://docs.rs/clap) · [lofty](https://docs.rs/lofty) · [rustfft](https://docs.rs/rustfft)
 - [FFmpeg](https://ffmpeg.org/documentation.html) · [FFmpeg `ebur128` filter](https://ffmpeg.org/ffmpeg-filters.html#ebur128-1)
 - [ITU-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770) (loudness and true peak) · [EBU R 128](https://tech.ebu.ch/publications/r128)
 

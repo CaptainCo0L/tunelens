@@ -1,0 +1,18 @@
+[package]
+name = "tunelens-cli"
+description = "Inspect audio files and audit music libraries from the command line."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tunelens"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+tunelens.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
