@@ -9,6 +9,7 @@ use serde_json::Value;
 use tunelens::batch::analyze_all;
 use tunelens::export::to_value;
 use tunelens::library::scan;
+use tunelens::measurement::MeasurementSettings;
 use tunelens::report::build_report;
 use tunelens::toolchain::Toolchain;
 
@@ -26,6 +27,7 @@ fn every_path_is_reported_exactly_once() {
     analyze_all(
         paths.clone(),
         &Toolchain::detect(),
+        &Default::default(),
         0,
         &AtomicBool::new(false),
         |path, _| reported.push(path),
@@ -39,10 +41,18 @@ fn cancelling_stops_further_reports() {
     let Some(paths) = fixture_paths() else { return };
     let cancel = AtomicBool::new(false);
     let mut reported = 0;
-    analyze_all(paths.clone(), &Toolchain::detect(), 2, &cancel, |_, _| {
-        reported += 1;
-        cancel.store(true, Ordering::Relaxed);
-    });
+    let settings = Default::default();
+    analyze_all(
+        paths.clone(),
+        &Toolchain::detect(),
+        &settings,
+        2,
+        &cancel,
+        |_, _| {
+            reported += 1;
+            cancel.store(true, Ordering::Relaxed);
+        },
+    );
     assert!(reported >= 1);
     assert!(
         reported < paths.len(),
@@ -63,14 +73,20 @@ fn reports_match_analyzing_each_file_alone() {
         }
         value
     };
+    // Not the default, so this also shows the settings reach every worker.
+    let settings = MeasurementSettings {
+        true_peak: false,
+        ..Default::default()
+    };
     let mut compared = 0;
     analyze_all(
         paths,
         &toolchain,
+        &settings,
         4,
         &AtomicBool::new(false),
         |path, report| {
-            let alone = build_report(&path, &toolchain, &Default::default(), None);
+            let alone = build_report(&path, &toolchain, &settings, None);
             assert_eq!(
                 comparable(&report),
                 comparable(&alone),

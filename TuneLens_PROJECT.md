@@ -306,13 +306,13 @@ tests/
 
 | Module | Interface | Hides | Tested through |
 |---|---|---|---|
-| `session` | `Session::new`, `open`, `focus`, `analyze_all`, `cancel`, `export`, `poll`, `files`, `report`, `status`, `busy` | Scan and analysis threads, the library generation guard, one batch at a time, file states, dropping stale results | Fixture libraries, driven like a front end |
-| `batch` | `analyze_all(paths, toolchain, workers, cancel, on_report)` | Worker threads, the shared queue, cancel mid-file | Fixtures: each path once, cancel, equal to `build_report()` |
+| `session` | `Session::new`, `open`, `focus`, `analyze_all`, `cancel`, `export`, `poll`, `files`, `report`, `status`, `busy`, `settings`, `set_true_peak` (applies to files analyzed afterwards) | Scan and analysis threads, the library generation guard, one batch at a time, file states, dropping stale results | Fixture libraries, driven like a front end |
+| `batch` | `analyze_all(paths, toolchain, settings, workers, cancel, on_report)` | Worker threads, the shared queue, cancel mid-file | Fixtures: each path once, cancel, equal to `build_report()` |
 | `report` | `build_report(path, toolchain, settings, cancel: Option<&AtomicBool>) -> Report` | Ordering of inspect → decode → measure → assess; turning each stage's failure into a problem while later stages still run | Fixture files, end to end, and against `tests/golden/` |
 | `library` | `scan(root) -> impl Iterator<Item = PathBuf>`, lazy | Recursion, extension filter, unreadable entries, symlink loops | Untested by agreement (low risk) |
 | `toolchain` | `Toolchain::detect()`; `.versions()`; `.run(exe, args, timeout) -> ToolResult` | PATH lookup, Windows `.exe`, argument arrays (never a shell), timeout + kill, stderr capture | Real tools; tests skip when absent |
 | `inspection` | `inspect(path, toolchain) -> Inspection` (never fails for a bad file) | lofty content probing, FFprobe JSON, attached-pic filtering, FFprobe filling tags lofty lacks, MP3 bitrate mode | Generated fixture files |
-| `decoding` | `decode(path, toolchain, rate, channels, timeout, cancel) -> Result<Decoded, DecodeError>` (`.stream`, plus `.outcome`: error, decoder messages and loudness, complete once the stream is drained) | FFmpeg arguments and the `ebur128` branch, pipe reading, chunking, kill on timeout or cancel | Through `build_report()` |
+| `decoding` | `decode(path, toolchain, rate, channels, timeout, true_peak, cancel) -> Result<Decoded, DecodeError>` (`.stream`, plus `.outcome`: error, decoder messages and loudness, complete once the stream is drained) | FFmpeg arguments and the `ebur128` branch, pipe reading, chunking, kill on timeout or cancel | Through `build_report()` |
 | `measurement` | `measure(stream, &settings) -> SignalMeasurements` | One pass: levels, same-rail runs, channels, windowed silence, FFT bands, cutoff | Synthetic in-memory streams (no files) |
 | `assessment` | `assess(&inspection, signal, loudness) -> Vec<Observation>` (takes the evidence, not a Report, because a Report contains the observations) | Every rule and its thresholds | Hand-built evidence, table-driven |
 | `export` | `to_json(&report)`, `to_json_array(&[Report])`, `to_value(&report)` | Schema shape, `"-inf"` for infinite levels | Strict parsing in the report tests |
@@ -333,7 +333,7 @@ Reports use a stable, versioned structure. Absent information is `null`, and the
 
 ```json
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "tunelens_version": "0.1.0",
   "generated_at": "2026-11-16T14:03:22Z",
   "tools": { "ffprobe": "7.1", "ffmpeg": "7.1", "mutagen": "1.47.0" },
@@ -364,7 +364,7 @@ Reports use a stable, versioned structure. Absent information is `null`, and the
     "artwork": [ { "type": "front_cover", "mime": "image/jpeg", "width": 1200, "height": 1200 } ]
   },
   "signal": {
-    "settings": { "full_scale_threshold_dbfs": -0.1, "rms_reference": "unweighted, full-scale square = 0 dBFS" },
+    "settings": { "full_scale_threshold_dbfs": -0.1, "true_peak": true, "rms_reference": "unweighted, full-scale square = 0 dBFS" },
     "decoded_frames": 26150400,
     "sample_peak_dbfs": -0.2,
     "rms_dbfs": -14.5,
@@ -389,7 +389,7 @@ A problem looks like `{ "stage": "decode", "message": "ffmpeg exited with code 1
 
 Non-finite levels (digital silence) are exported as the strings `"-inf"`/`"inf"`, because JSON has no infinity and Python's default `-Infinity` output is invalid JSON.
 
-Changing a field's meaning or removing it bumps the `schema_version` major. Adding a field bumps the minor.
+Changing a field's meaning or removing it bumps the `schema_version` major. Adding a field bumps the minor. 1.1 added `loudness`; 1.2 added `signal.settings.true_peak`, and when it is `false`, `loudness.true_peak_dbtp` is `null`.
 
 ## 9. Testing
 
@@ -476,7 +476,7 @@ Windows first; Linux and macOS packaging wait.
 - [x] DC offset, channel correlation/balance (+ rules).
 - [x] Silence detection (+ `signal.silent`).
 - [x] True peak and integrated loudness via `ebur128`, in the same decode pass (+ `signal.true_peak_over`).
-- [ ] Setting to skip true peak: its 4× oversampling makes decoding ~4.5× slower (0.94 s vs 0.21 s for a 5-min FLAC).
+- [x] Setting to skip true peak (`--no-true-peak`; a toggle in the desktop app). Its 4× oversampling makes decoding ~4.5× slower; end to end, a 5-min FLAC takes 1.28 s with it and 0.71 s without. Loudness is still measured.
 
 ### v0.3 — Library auditing
 

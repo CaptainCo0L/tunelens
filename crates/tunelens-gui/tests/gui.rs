@@ -181,6 +181,26 @@ fn analyze_all_marks_every_file_with_what_it_needs() {
     assert!(drawn(cx, "button Open file"));
 }
 
+#[test]
+fn turning_true_peak_off_skips_it_in_files_analyzed_after() {
+    let Some(dir) = common::fixtures() else {
+        return;
+    };
+    let (_, cx) = window_on(dir);
+    assert!(drawn(cx, "toggle True peak on"));
+    click(cx, "button True peak");
+    assert!(drawn(cx, "toggle True peak off"));
+    assert!(drawn(
+        cx,
+        "status True peak off: files analyzed from now on skip it, about twice as fast."
+    ));
+    click(cx, "button Analyze all");
+    view_settle(cx);
+    click(cx, "file isp.wav");
+    assert!(drawn(cx, "meter True peak Mute"));
+    assert!(!drawn(cx, "meter True peak Over"));
+}
+
 /// A selector built at run time; debug_bounds wants a `&'static str`.
 fn selector(text: String) -> &'static str {
     Box::leak(text.into_boxed_str())

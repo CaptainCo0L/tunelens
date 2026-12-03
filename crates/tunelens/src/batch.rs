@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::thread;
 
+use crate::measurement::MeasurementSettings;
 use crate::report::{Report, build_report};
 use crate::toolchain::Toolchain;
 
@@ -15,6 +16,7 @@ use crate::toolchain::Toolchain;
 pub fn analyze_all(
     paths: Vec<PathBuf>,
     toolchain: &Toolchain,
+    settings: &MeasurementSettings,
     workers: usize,
     cancel: &AtomicBool,
     mut on_report: impl FnMut(PathBuf, Report),
@@ -34,7 +36,7 @@ pub fn analyze_all(
                     if cancel.load(Ordering::Relaxed) {
                         return;
                     }
-                    let report = build_report(path, toolchain, &Default::default(), Some(cancel));
+                    let report = build_report(path, toolchain, settings, Some(cancel));
                     if cancel.load(Ordering::Relaxed) || tx.send((path.clone(), report)).is_err() {
                         return;
                     }

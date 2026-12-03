@@ -66,6 +66,7 @@ pub fn decode<'a>(
     sample_rate: u32,
     channels: usize,
     timeout: Duration,
+    true_peak: bool,
     cancel: Option<&'a AtomicBool>,
 ) -> Result<Decoded<'a>, DecodeError> {
     let ffmpeg = toolchain
@@ -73,6 +74,11 @@ pub fn decode<'a>(
         .as_ref()
         .ok_or_else(|| DecodeError::new("ffmpeg not found", None))?;
     let (channels_arg, rate_arg) = (channels.to_string(), sample_rate.to_string());
+    // True peak oversamples 4x, which dominates the decode time; loudness alone is cheap.
+    let graph = format!(
+        "[0:a:0]asplit=2[pcm][meter];[meter]ebur128={}framelog=quiet[metered]",
+        if true_peak { "peak=true:" } else { "" }
+    );
     let mut child = Command::new(ffmpeg)
         .args([
             "-nostdin",
@@ -85,7 +91,7 @@ pub fn decode<'a>(
         .arg(media_url(path))
         .args([
             "-filter_complex",
-            "[0:a:0]asplit=2[pcm][meter];[meter]ebur128=peak=true:framelog=quiet[metered]",
+            &graph,
             // Output 1: PCM for measure(). Force the layout we reshape by: a decoder may
             // output a different channel count or rate than FFprobe reported (e.g. HE-AACv2).
             "-map",
@@ -151,6 +157,7 @@ pub fn decode<'a>(
         timeout,
         cancel,
         frame_bytes: 4 * channels,
+        true_peak,
         outcome: Arc::clone(&outcome),
         finished: false,
     };
@@ -175,6 +182,7 @@ pub struct Chunks<'a> {
     timeout: Duration,
     cancel: Option<&'a AtomicBool>,
     frame_bytes: usize,
+    true_peak: bool,
     outcome: Arc<Mutex<Outcome>>,
     finished: bool,
 }
@@ -242,7 +250,7 @@ impl Chunks<'_> {
             if !trouble.is_empty() {
                 outcome.messages.push(tail(&trouble));
             }
-            outcome.loudness = loudness(&log);
+            outcome.loudness = loudness(&log, self.true_peak);
         }
     }
 }
@@ -299,11 +307,15 @@ fn summary_value(log: &str, label: &str, unit: &str) -> Option<f64> {
         .and_then(|l| l.split_whitespace().nth(1)?.parse().ok()) // "-inf" parses too
 }
 
-fn loudness(log: &str) -> Option<Loudness> {
+fn loudness(log: &str, true_peak: bool) -> Option<Loudness> {
     let integrated = summary_value(log, "I:", "LUFS")?;
     Some(Loudness {
         integrated_lufs: (integrated > ABSOLUTE_GATE_LUFS).then_some(integrated),
         loudness_range_lu: summary_value(log, "LRA:", "LU")?,
-        true_peak_dbtp: summary_value(log, "Peak:", "dBFS")?,
+        true_peak_dbtp: if true_peak {
+            Some(summary_value(log, "Peak:", "dBFS")?)
+        } else {
+            None
+        },
     })
 }

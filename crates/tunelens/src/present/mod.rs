@@ -245,6 +245,9 @@ pub struct MeterBridge {
 /// Shown where the meters and spectrum would be when the signal wasn't measured.
 pub const NOT_MEASURED: &str = "Not measured: the problems below say why.";
 
+/// True peak's reading when the settings skipped it: short, for the meter's value column.
+const TRUE_PEAK_OFF: &str = "off";
+
 fn meter(name: &'static str, db: Option<f64>, text: String) -> Meter {
     let db = db.filter(|d| d.is_finite());
     Meter {
@@ -269,8 +272,11 @@ pub fn meter_bridge(r: &Report) -> Option<MeterBridge> {
         ),
         meter(
             "True peak",
-            loud.map(|l| l.true_peak_dbtp),
-            loud.map_or_else(not_measured, |l| f::db(Some(l.true_peak_dbtp), "dBTP", 1)),
+            loud.and_then(|l| l.true_peak_dbtp),
+            loud.map_or_else(not_measured, |l| match l.true_peak_dbtp {
+                None => TRUE_PEAK_OFF.into(),
+                some => f::db(some, "dBTP", 1),
+            }),
         ),
         meter("RMS", Some(s.rms_dbfs), f::db(Some(s.rms_dbfs), "dBFS", 2)),
         meter(
@@ -608,7 +614,10 @@ pub fn details(r: &Report) -> Vec<Row> {
                 some => row("Integrated", f::db(some, "LUFS", 1)),
             },
             row("Range", f::db(Some(l.loudness_range_lu), "LU", 1)),
-            row("True peak", f::db(Some(l.true_peak_dbtp), "dBTP", 1)),
+            match l.true_peak_dbtp {
+                None => quiet("True peak", "not measured (turned off)"),
+                some => row("True peak", f::db(some, "dBTP", 1)),
+            },
         ]);
     }
     rows

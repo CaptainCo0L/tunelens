@@ -237,6 +237,21 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Turn true peak on or off for files analyzed from now on.
+    fn toggle_true_peak(&mut self, cx: &mut Context<Self>) {
+        let on = !self.session.settings().true_peak;
+        self.session.set_true_peak(on);
+        self.notice = Some(if on {
+            (
+                "True peak on: files analyzed from now on measure it.".into(),
+                Tone::Signal,
+            )
+        } else {
+            caution("True peak off: files analyzed from now on skip it, about twice as fast.")
+        });
+        cx.notify();
+    }
+
     /// Ask where to save, then export there.
     fn export_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let answer = cx.prompt_for_paths(PathPromptOptions {
@@ -367,6 +382,22 @@ impl Workspace {
                 button("Export", "Export…", theme, false)
                     .on_click(cx.listener(|this, _, window, cx| this.export_dialog(window, cx))),
             )
+            .child({
+                let on = self.session.settings().true_peak;
+                let state = format!("toggle True peak {}", if on { "on" } else { "off" });
+                button(
+                    "True peak",
+                    if on {
+                        "True peak: on"
+                    } else {
+                        "True peak: off"
+                    },
+                    theme,
+                    false,
+                )
+                .child(div().debug_selector(move || state))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_true_peak(cx)))
+            })
             .child(
                 if matches!(self.session.status(), Status::Analyzing { .. }) {
                     button("Cancel", "Cancel", theme, false)

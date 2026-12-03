@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::Value;
 use tunelens::export::{to_json, to_value};
+use tunelens::measurement::MeasurementSettings;
 use tunelens::report::build_report;
 use tunelens::toolchain::Toolchain;
 
@@ -70,7 +71,7 @@ fn report_carries_schema_app_and_tool_versions() {
     let Some(data) = report_json("tone.flac") else {
         return;
     };
-    assert_eq!(data["schema_version"], "1.1");
+    assert_eq!(data["schema_version"], "1.2");
     assert_eq!(data["tunelens_version"], env!("CARGO_PKG_VERSION"));
     assert!(data["generated_at"].as_str().unwrap().ends_with('Z'));
     for tool in ["ffmpeg", "ffprobe", "lofty"] {
@@ -80,6 +81,7 @@ fn report_carries_schema_app_and_tool_versions() {
         data["signal"]["settings"]["full_scale_threshold_dbfs"],
         -0.1
     );
+    assert_eq!(data["signal"]["settings"]["true_peak"], true);
 }
 
 #[test]
@@ -221,6 +223,25 @@ fn true_peak_finds_the_inter_sample_peak_the_samples_miss() {
 }
 
 #[test]
+fn true_peak_off_skips_only_the_true_peak() {
+    let Some(path) = common::fixture("isp.wav") else {
+        return;
+    };
+    let settings = MeasurementSettings {
+        true_peak: false,
+        ..Default::default()
+    };
+    let report = build_report(&path, &Toolchain::detect(), &settings, None);
+    let data: Value = serde_json::from_str(&to_json(&report)).expect("strict JSON");
+    assert_eq!(data["signal"]["settings"]["true_peak"], false);
+    assert_eq!(data["loudness"]["true_peak_dbtp"], Value::Null);
+    assert!(data["loudness"]["integrated_lufs"].is_number());
+    assert!(data["loudness"]["loudness_range_lu"].is_number());
+    assert!(!rules(&data).contains(&"signal.true_peak_over"));
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+}
+
+#[test]
 fn spectral_cutoff_on_real_encodes() {
     for (name, cut, observed) in [
         ("noise.flac", false, false),
@@ -270,6 +291,8 @@ fn ignored(path: &str) -> bool {
     matches!(
         path,
         "tunelens_version" | "generated_at" | "tools" | "file.path" | "tags.raw"
+        // Schema 1.2 added the true peak setting; the Python reports are 1.1.
+        | "schema_version" | "signal.settings.true_peak"
     ) || path.ends_with(".detail") // tool stderr text, compared by the targeted tests instead
 }
 

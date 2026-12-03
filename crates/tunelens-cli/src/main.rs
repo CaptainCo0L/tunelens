@@ -16,6 +16,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use tunelens::batch::analyze_all;
 use tunelens::export::{to_json, to_json_array};
 use tunelens::library::scan;
+use tunelens::measurement::MeasurementSettings;
 use tunelens::present::{Verdict, format as f};
 use tunelens::report::Report;
 use tunelens::toolchain::Toolchain;
@@ -66,6 +67,10 @@ struct OutputArgs {
     /// Colour the text output. `auto`: only on a terminal, and not when NO_COLOR is set.
     #[arg(long, value_name = "WHEN", default_value = "auto")]
     color: ColorChoice,
+    /// Skip true peak (its 4x oversampling is about half the analysis time).
+    /// Loudness is still measured.
+    #[arg(long)]
+    no_true_peak: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -114,7 +119,7 @@ fn files_in(paths: &[PathBuf]) -> Result<Vec<PathBuf>, ExitCode> {
 
 /// Analyze `files` on every core, returning reports in the files' order. With `progress`,
 /// counts up on stderr as files finish.
-fn analyze(files: &[PathBuf], progress: bool) -> Vec<Report> {
+fn analyze(files: &[PathBuf], output: &OutputArgs, progress: bool) -> Vec<Report> {
     let toolchain = Toolchain::detect();
     for (name, path) in [
         ("ffprobe", &toolchain.ffprobe),
@@ -126,11 +131,16 @@ fn analyze(files: &[PathBuf], progress: bool) -> Vec<Report> {
             );
         }
     }
+    let settings = MeasurementSettings {
+        true_peak: !output.no_true_peak,
+        ..Default::default()
+    };
     let mut done: HashMap<PathBuf, Report> = HashMap::with_capacity(files.len());
     let total = files.len();
     analyze_all(
         files.to_vec(),
         &toolchain,
+        &settings,
         0,
         &AtomicBool::new(false),
         |path, report| {
@@ -174,7 +184,7 @@ fn inspect(paths: &[PathBuf], output: &OutputArgs) -> ExitCode {
         Ok(files) => files,
         Err(code) => return code,
     };
-    let reports = analyze(&files, false);
+    let reports = analyze(&files, output, false);
     if output.json {
         // The shape depends only on the arguments, never on how many files a folder holds.
         let single_file = paths.len() == 1 && paths[0].is_file();
@@ -199,7 +209,7 @@ fn audit(dir: &Path, output: &OutputArgs) -> ExitCode {
         Ok(files) => files,
         Err(code) => return code,
     };
-    let reports = analyze(&files, std::io::stderr().is_terminal());
+    let reports = analyze(&files, output, std::io::stderr().is_terminal());
     if output.json {
         println!("{}", to_json_array(&reports));
     } else {

@@ -97,6 +97,28 @@ fn json_is_an_object_for_one_file_and_an_array_otherwise() {
 }
 
 #[test]
+fn no_true_peak_skips_it_and_says_so() {
+    let Some(path) = common::fixture("isp.wav") else {
+        return;
+    };
+    let output = tunelens(&["inspect", "--no-true-peak", arg(&path)]);
+    assert_eq!(output.status.code(), Some(0));
+    let text = stdout(&output);
+    assert!(
+        text.lines()
+            .any(|l| l.contains("True peak") && l.trim_end().ends_with(" off")),
+        "{text}"
+    );
+    assert!(!text.contains("dBTP"), "{text}");
+    assert!(text.contains("LUFS"), "loudness still measured:\n{text}");
+
+    let output = tunelens(&["inspect", "--json", "--no-true-peak", arg(&path)]);
+    let data: serde_json::Value = serde_json::from_str(&stdout(&output)).expect("strict JSON");
+    assert_eq!(data["loudness"]["true_peak_dbtp"], serde_json::Value::Null);
+    assert_eq!(data["signal"]["settings"]["true_peak"], false);
+}
+
+#[test]
 fn a_missing_path_is_an_error_not_an_empty_result() {
     let output = tunelens(&["inspect", "no/such/file.flac"]);
     assert_eq!(output.status.code(), Some(2));

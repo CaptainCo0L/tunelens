@@ -14,8 +14,9 @@ use crate::measurement::{Loudness, MeasurementSettings, SignalMeasurements, meas
 use crate::model::{AudioProperties, FileInfo, Problem, Tags};
 use crate::toolchain::Toolchain;
 
-/// 1.1: added "loudness".
-pub const SCHEMA_VERSION: &str = "1.1";
+/// 1.1: added "loudness". 1.2: added "signal.settings.true_peak"; when it is false,
+/// "loudness.true_peak_dbtp" is null.
+pub const SCHEMA_VERSION: &str = "1.2";
 
 #[derive(Clone, Debug)]
 pub struct Report {
@@ -87,7 +88,15 @@ fn measure_file(
         return (None, None);
     };
     let timeout = decode_timeout(audio.duration_seconds);
-    let decoded = match decode(path, toolchain, rate, channels, timeout, cancel) {
+    let decoded = match decode(
+        path,
+        toolchain,
+        rate,
+        channels,
+        timeout,
+        settings.true_peak,
+        cancel,
+    ) {
         Ok(decoded) => decoded,
         Err(e) => {
             problems.push(Problem {
