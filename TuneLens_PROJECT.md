@@ -465,6 +465,7 @@ Windows first; Linux and macOS packaging wait.
 - [x] Builds, passes the tests and renders on Linux (WSL), except 3 golden tests that pin FFmpeg 9.0. Not packaged.
 - [ ] Precompiled shaders in release builds (needs the Windows SDK's `fxc.exe`; runtime shaders work meanwhile).
 - [x] App icon and version info in the Windows exe (`crates/tunelens-gui/resources/make_icon.py` draws it).
+- [x] UI standards applied (the "TuneLens UI Standards" design system, checked against Chrome's Modern Web Guidance): every text pair 4.5:1 and control edges 3:1 in both themes (a unit test checks the palette), a focus ring and Tab order over the toolbar, filter, library and tabs, Enter/Space on controls, ←/→ on tabs, `T` true peak, `Ctrl+Shift+O` open file, a True peak switch, a selection edge, minimum heights, 12px captions, bold only for values.
 - [ ] Linux packaging.
 - [ ] macOS: Metal build, `.app` bundle, signing.
 

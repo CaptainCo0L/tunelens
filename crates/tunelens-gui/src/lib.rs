@@ -38,9 +38,18 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("up", SelectPrevious, None),
         KeyBinding::new("down", SelectNext, None),
         KeyBinding::new("secondary-o", OpenFolder, None),
+        KeyBinding::new("secondary-shift-o", OpenFile, None),
+        KeyBinding::new("tab", FocusNext, Some("Workspace")),
+        KeyBinding::new("shift-tab", FocusPrevious, Some("Workspace")),
         KeyBinding::new("/", FocusFilter, outside_filter),
         KeyBinding::new("r", AnalyzeAll, outside_filter),
         KeyBinding::new("e", Export, outside_filter),
+        KeyBinding::new("t", ToggleTruePeak, outside_filter),
+        // On a focused button or switch, and on the focused tab row.
+        KeyBinding::new("enter", Activate, Some("Control")),
+        KeyBinding::new("space", Activate, Some("Control")),
+        KeyBinding::new("left", PreviousTab, Some("Tabs")),
+        KeyBinding::new("right", NextTab, Some("Tabs")),
     ]);
     cx.bind_keys((0..6).map(|n| KeyBinding::new(&(n + 1).to_string(), ShowTab(n), outside_filter)));
 }
