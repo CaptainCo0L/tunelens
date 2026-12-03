@@ -346,3 +346,71 @@ fn slash_focuses_the_filter_and_typed_letters_go_into_it() {
     );
     assert!(!drawn(cx, "section File"), "2 didn't switch tabs");
 }
+
+// ---------- focus and keyboard reach (UI standards) ----------
+
+#[test]
+fn tab_walks_the_controls_and_shows_where_focus_is() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    assert!(!drawn(cx, "focus Open folder"), "no ring before Tab");
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert!(drawn(cx, "focus Open folder"));
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert!(drawn(cx, "focus Open file"));
+}
+
+#[test]
+fn space_on_the_focused_switch_flips_it() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    // Open folder, Open file, Export, True peak.
+    cx.simulate_keystrokes("tab tab tab tab");
+    cx.run_until_parked();
+    assert!(drawn(cx, "focus True peak"));
+    cx.simulate_keystrokes("space");
+    cx.run_until_parked();
+    assert!(drawn(cx, "toggle True peak off"));
+}
+
+#[test]
+fn t_toggles_true_peak() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    cx.simulate_keystrokes("t");
+    cx.run_until_parked();
+    assert!(drawn(cx, "toggle True peak off"));
+}
+
+#[test]
+fn arrows_move_between_tabs_once_the_tab_row_has_focus() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    // Open folder, Open file, Export, True peak, Analyze all, filter, library, tabs.
+    cx.simulate_keystrokes("tab tab tab tab tab tab tab tab");
+    cx.run_until_parked();
+    assert!(drawn(cx, "focus tab Overview"));
+    cx.simulate_keystrokes("right");
+    cx.run_until_parked();
+    assert!(drawn(cx, "section File"), "Right opens Details");
+    assert!(drawn(cx, "selected tab Details"));
+}
+
+#[test]
+fn the_selected_row_has_an_edge_not_only_a_fill() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    assert!(drawn(cx, "select edge tone.flac"));
+}
