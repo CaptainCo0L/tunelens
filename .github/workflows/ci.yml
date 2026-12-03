@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The golden reports (tests/golden) were made with FFmpeg 9.0: its encoders build the
+  # fixtures and its decoders measure them, so another version shifts a few numbers.
+  FFMPEG_WINDOWS: https://github.com/GyanD/codexffmpeg/releases/download/9.0/ffmpeg-9.0-full_build.zip
+  # No 9.0 static build exists for Linux; 9.1 is the nearest.
+  FFMPEG_LINUX: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup component add rustfmt
+      - run: cargo fmt --all --check
+
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Linux packages GPUI builds against
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev \
+            libvulkan-dev libssl-dev libzstd-dev
+
+      - name: FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest $env:FFMPEG_WINDOWS -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath $env:RUNNER_TEMP
+          $bin = (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg-*\bin").FullName
+          Add-Content $env:GITHUB_PATH $bin
+
+      - name: FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -sSL "$FFMPEG_LINUX" | tar -xJ -C "$RUNNER_TEMP"
+          echo "$(ls -d "$RUNNER_TEMP"/ffmpeg-*/bin)" >> "$GITHUB_PATH"
+
+      # Tests that need FFmpeg skip without it, so fail here instead of passing quietly.
+      - name: FFmpeg is on PATH
+        shell: bash
+        run: ffmpeg -hide_banner -version | head -1 && ffprobe -hide_banner -version | head -1
+
+      - run: rustup component add clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
