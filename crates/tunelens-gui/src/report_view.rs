@@ -2,6 +2,8 @@
 //! theme in, elements out. Debug selectors name what each element shows, for the smoke tests.
 
 use gpui::{AnyElement, Div, FontWeight, IntoElement, div, prelude::*, px, relative};
+
+use crate::theme::text;
 use tunelens::present::{self, Row, Scale, Tone, format as f};
 use tunelens::report::Report;
 
@@ -10,6 +12,10 @@ use crate::theme::Theme;
 
 const LABEL: f32 = 112.;
 const VALUE: f32 = 112.;
+/// Running text wraps here: about 80 characters at body size.
+const PROSE: f32 = 600.;
+/// Measured values, and the one other place weight means something: strong spans.
+const VALUE_WEIGHT: FontWeight = FontWeight::SEMIBOLD;
 
 /// A section heading: a word, then a hairline to the edge.
 fn heading(title: &str, theme: &Theme) -> Div {
@@ -19,7 +25,7 @@ fn heading(title: &str, theme: &Theme) -> Div {
         .gap_3()
         .mt_6()
         .mb_3()
-        .child(div().font_weight(FontWeight::BOLD).child(title.to_owned()))
+        .child(div().child(title.to_owned()))
         .child(div().flex_1().h(px(1.)).bg(theme.rule))
 }
 
@@ -29,7 +35,7 @@ fn headline(report: &Report, theme: &Theme) -> Div {
     let mut block = div().child(
         div()
             .debug_selector(move || format!("headline {name}"))
-            .text_size(px(20.))
+            .text_size(text::headline())
             .font_weight(FontWeight::BOLD)
             .child(headline.name.clone()),
     );
@@ -68,7 +74,7 @@ fn ruler(scale: Scale, theme: &Theme) -> Div {
     });
     div()
         .flex()
-        .text_size(px(11.))
+        .text_size(text::caption())
         .text_color(theme.mute)
         .child(div().w(px(LABEL)))
         .child(div().relative().flex_1().h(px(16.)).children(ticks))
@@ -87,7 +93,7 @@ fn meter_bridge(report: &Report, theme: &Theme) -> Div {
         div()
             .flex()
             .items_center()
-            .h(px(26.))
+            .min_h(px(26.))
             .child(div().w(px(LABEL)).text_color(theme.mute).child(m.name))
             .child(
                 div()
@@ -100,7 +106,7 @@ fn meter_bridge(report: &Report, theme: &Theme) -> Div {
                     .w(px(VALUE))
                     .flex()
                     .justify_end()
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(VALUE_WEIGHT)
                     .text_color(theme.tone(m.tone))
                     .child(m.text),
             )
@@ -115,7 +121,7 @@ fn meter_bridge(report: &Report, theme: &Theme) -> Div {
             .child(
                 div()
                     .text_color(theme.tone(n.tone))
-                    .when(n.tone != Tone::Normal, |d| d.font_weight(FontWeight::BOLD))
+                    .when(n.tone != Tone::Normal, |d| d.font_weight(VALUE_WEIGHT))
                     .child(n.value),
             )
     });
@@ -147,7 +153,7 @@ fn observation_summary(report: &Report, theme: &Theme) -> Div {
                         .w(px(72.))
                         .flex_none()
                         .text_color(theme.tone(v.tone))
-                        .when(v.strong, |d| d.font_weight(FontWeight::BOLD))
+                        .when(v.strong, |d| d.font_weight(VALUE_WEIGHT))
                         .child(v.tag),
                 )
                 .child(v.title)
@@ -188,7 +194,7 @@ fn spectrum(report: &Report, theme: &Theme) -> Option<Div> {
     let note = spectrum.note.into_iter().map(|span| {
         div()
             .text_color(theme.tone(span.tone))
-            .when(span.strong, |d| d.font_weight(FontWeight::BOLD))
+            .when(span.strong, |d| d.font_weight(VALUE_WEIGHT))
             .child(span.text)
     });
     Some(
@@ -207,8 +213,8 @@ fn spectrum(report: &Report, theme: &Theme) -> Option<Div> {
             .child(
                 div()
                     .relative()
-                    .h(px(16.))
-                    .text_size(px(11.))
+                    .min_h(px(16.))
+                    .text_size(text::caption())
                     .text_color(theme.mute)
                     .children(axis),
             )
@@ -251,7 +257,6 @@ fn rows(rows: Vec<Row>, theme: &Theme) -> Div {
                     .debug_selector(move || selector)
                     .when(n > 0, |d| d.mt_5())
                     .mb_1()
-                    .font_weight(FontWeight::BOLD)
                     .child(title)
             }
             Row::Field {
@@ -330,7 +335,7 @@ pub fn observations(report: &Report, theme: &Theme) -> AnyElement {
                         .w(px(72.))
                         .flex_none()
                         .text_color(theme.tone(v.tone))
-                        .when(v.strong, |d| d.font_weight(FontWeight::BOLD))
+                        .when(v.strong, |d| d.font_weight(VALUE_WEIGHT))
                         .child(v.tag),
                 )
                 .child(
@@ -338,13 +343,14 @@ pub fn observations(report: &Report, theme: &Theme) -> AnyElement {
                         .flex()
                         .flex_col()
                         .flex_1()
+                        .max_w(px(PROSE))
                         .gap_1()
                         .child(
                             div()
                                 .flex()
                                 .flex_wrap()
                                 .gap_x_3()
-                                .child(div().font_weight(FontWeight::BOLD).child(v.title))
+                                .child(div().child(v.title))
                                 .children(v.rule.map(|r| div().text_color(theme.mute).child(r))),
                         )
                         .children(v.detail.map(|d| div().text_color(theme.mute).child(d)))
@@ -370,7 +376,7 @@ pub fn audit(files: usize, reports: &[&Report], theme: &Theme) -> AnyElement {
             .gap_1()
             .child(
                 div()
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(VALUE_WEIGHT)
                     .text_color(color)
                     .child(f::thousands(n as u64)),
             )
@@ -394,7 +400,7 @@ pub fn audit(files: usize, reports: &[&Report], theme: &Theme) -> AnyElement {
                             .w(px(56.))
                             .flex()
                             .justify_end()
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(VALUE_WEIGHT)
                             .child(f::thousands(n as u64)),
                     )
                     .child(value)

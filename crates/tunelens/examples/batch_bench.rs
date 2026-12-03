@@ -26,6 +26,7 @@ fn main() {
     analyze_all(
         files.clone(),
         &toolchain,
+        &Default::default(),
         0,
         &AtomicBool::new(false),
         |_, _| {},

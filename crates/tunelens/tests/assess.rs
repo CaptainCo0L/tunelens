@@ -76,7 +76,7 @@ fn signal(edit: impl FnOnce(&mut SignalMeasurements)) -> SignalMeasurements {
     s
 }
 
-fn loudness(true_peak_dbtp: f64) -> Loudness {
+fn loudness(true_peak_dbtp: Option<f64>) -> Loudness {
     Loudness {
         integrated_lufs: Some(-9.0),
         loudness_range_lu: 4.0,
@@ -225,7 +225,7 @@ fn every_observation_states_evidence_and_limitations() {
     let everything = assess(
         &i,
         Some(&signal(|s| s.longest_full_scale_run = 9)),
-        Some(&loudness(1.0)),
+        Some(&loudness(Some(1.0))),
     );
     assert!(everything.len() >= 5);
     for o in everything {
@@ -273,12 +273,18 @@ fn decoded_length_far_from_declared_duration_is_observed() {
 
 #[test]
 fn true_peak_above_full_scale_is_observed() {
-    for (true_peak, expected) in [(0.1, true), (3.0, true), (0.0, false), (-1.0, false)] {
+    for (true_peak, expected) in [
+        (Some(0.1), true),
+        (Some(3.0), true),
+        (Some(0.0), false),
+        (Some(-1.0), false),
+        (None, false), // true peak turned off
+    ] {
         let found = rules(&evidence(|_| {}), None, Some(&loudness(true_peak)));
         assert_eq!(
             found.contains("signal.true_peak_over"),
             expected,
-            "{true_peak} dBTP"
+            "{true_peak:?} dBTP"
         );
     }
 }

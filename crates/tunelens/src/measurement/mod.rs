@@ -19,6 +19,9 @@ pub struct SampleStream<I> {
 pub struct MeasurementSettings {
     pub full_scale_threshold_dbfs: f64,
     pub silence_threshold_dbfs: f64,
+    /// Measure true peak (4x oversampling in FFmpeg's ebur128). Off, decoding is ~4.5x
+    /// faster and `Loudness::true_peak_dbtp` is None.
+    pub true_peak: bool,
 }
 
 impl Default for MeasurementSettings {
@@ -26,6 +29,7 @@ impl Default for MeasurementSettings {
         Self {
             full_scale_threshold_dbfs: -0.1,
             silence_threshold_dbfs: -60.0,
+            true_peak: true,
         }
     }
 }
@@ -36,8 +40,9 @@ pub struct Loudness {
     /// None: nothing passed the -70 LUFS absolute gate.
     pub integrated_lufs: Option<f64>,
     pub loudness_range_lu: f64,
-    /// Oversampled; at least the sample peak, and may exceed 0 dBTP.
-    pub true_peak_dbtp: f64,
+    /// Oversampled; at least the sample peak, and may exceed 0 dBTP. None when the
+    /// settings turned true peak off.
+    pub true_peak_dbtp: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

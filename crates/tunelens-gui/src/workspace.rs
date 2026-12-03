@@ -16,7 +16,7 @@ use tunelens::toolchain::Toolchain;
 
 use crate::report_view;
 use crate::text_input::TextInput;
-use crate::theme::Theme;
+use crate::theme::{Theme, text};
 
 actions!(
     tunelens,
@@ -27,9 +27,64 @@ actions!(
         FocusFilter,
         AnalyzeAll,
         Export,
-        OpenFolder
+        OpenFolder,
+        OpenFile,
+        ToggleTruePeak,
+        FocusNext,
+        FocusPrevious,
+        /// Enter or Space on a focused button or switch.
+        Activate,
+        PreviousTab,
+        NextTab
     ]
 );
+
+/// What a toolbar control does, by mouse or by `Activate`.
+#[derive(Clone, Copy)]
+enum Command {
+    OpenFolder,
+    OpenFile,
+    Export,
+    TruePeak,
+    /// Analyze all, or Cancel while a batch runs: one control in one place.
+    AnalyzeOrCancel,
+}
+
+/// The keyboard stops in Tab order, besides the filter (its own handle).
+struct Stops {
+    open_folder: FocusHandle,
+    open_file: FocusHandle,
+    export: FocusHandle,
+    true_peak: FocusHandle,
+    analyze: FocusHandle,
+    library: FocusHandle,
+    tabs: FocusHandle,
+}
+
+impl Stops {
+    fn new(cx: &mut App) -> Self {
+        let stop = || cx.focus_handle().tab_stop(true);
+        Self {
+            open_folder: stop(),
+            open_file: stop(),
+            export: stop(),
+            true_peak: stop(),
+            analyze: stop(),
+            library: stop(),
+            tabs: stop(),
+        }
+    }
+
+    fn of(&self, command: Command) -> &FocusHandle {
+        match command {
+            Command::OpenFolder => &self.open_folder,
+            Command::OpenFile => &self.open_file,
+            Command::Export => &self.export,
+            Command::TruePeak => &self.true_peak,
+            Command::AnalyzeOrCancel => &self.analyze,
+        }
+    }
+}
 
 /// Show the report tab at this index into `TABS`.
 #[derive(Clone, PartialEq, Action)]
@@ -50,7 +105,9 @@ pub struct Workspace {
     polling: bool,
     /// A message that replaces the status line until the next action that sets one.
     notice: Option<(SharedString, Tone)>,
+    /// The window's own focus: shortcuts work from here, and nothing shows a ring.
     focus: FocusHandle,
+    stops: Stops,
 }
 
 impl Workspace {
@@ -83,7 +140,10 @@ impl Workspace {
         });
         let focus = cx.focus_handle();
         window.focus(&focus);
+        let _ = filter.focus_handle(cx).tab_stop(true);
+        let stops = Stops::new(cx);
         Self {
+            stops,
             session: Session::new(toolchain),
             selected: 0,
             tab: 0,
@@ -237,6 +297,21 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Turn true peak on or off for files analyzed from now on.
+    fn toggle_true_peak(&mut self, cx: &mut Context<Self>) {
+        let on = !self.session.settings().true_peak;
+        self.session.set_true_peak(on);
+        self.notice = Some(if on {
+            (
+                "True peak on: files analyzed from now on measure it.".into(),
+                Tone::Signal,
+            )
+        } else {
+            caution("True peak off: files analyzed from now on skip it, about twice as fast.")
+        });
+        cx.notify();
+    }
+
     /// Ask where to save, then export there.
     fn export_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let answer = cx.prompt_for_paths(PathPromptOptions {
@@ -305,7 +380,143 @@ impl Workspace {
         cx.notify();
     }
 
-    fn top_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            Command::OpenFolder => self.open_dialog(true, window, cx),
+            Command::OpenFile => self.open_dialog(false, window, cx),
+            Command::Export => self.export_dialog(window, cx),
+            Command::TruePeak => self.toggle_true_peak(cx),
+            Command::AnalyzeOrCancel => {
+                if matches!(self.session.status(), Status::Analyzing { .. }) {
+                    self.cancel(cx)
+                } else {
+                    self.analyze_all(cx)
+                }
+            }
+        }
+    }
+
+    /// A toolbar control's shell: a keyboard stop that runs `command` on click, Enter or
+    /// Space, with the focus ring drawn around it while it has keyboard focus. A click hands
+    /// focus back to the window, so the ring marks keyboard focus only (GPUI 0.2 has no
+    /// focus-visible state of its own).
+    fn control(
+        &self,
+        id: &'static str,
+        command: Command,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let handle = self.stops.of(command);
+        div()
+            .id(id)
+            .debug_selector(move || format!("button {id}"))
+            .track_focus(handle)
+            .key_context("Control")
+            .relative()
+            .flex()
+            .items_center()
+            .min_h(px(28.))
+            .rounded_md()
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                window.focus(&this.focus);
+                this.run(command, window, cx);
+            }))
+            .on_action(cx.listener(move |this, _: &Activate, window, cx| {
+                this.run(command, window, cx);
+            }))
+            .when(handle.is_focused(window), |d| {
+                d.child(ring(theme).debug_selector(move || format!("focus {id}")))
+            })
+    }
+
+    /// A toolbar button labelled `id`, with "…" when it opens a picker. "Analyze all" is the
+    /// one primary action, filled in the signal colour.
+    fn button(
+        &self,
+        id: &'static str,
+        command: Command,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let primary = id == "Analyze all";
+        let label = match command {
+            Command::OpenFolder | Command::OpenFile | Command::Export => format!("{id}…"),
+            _ => id.to_owned(),
+        };
+        self.control(id, command, theme, window, cx)
+            .px_3()
+            .py_1()
+            .border_1()
+            .when(primary, |d| {
+                d.bg(theme.signal)
+                    .border_color(theme.signal)
+                    .text_color(theme.on_signal)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .active(|s| s.opacity(0.85))
+            })
+            .when(!primary, |d| {
+                d.bg(theme.raised)
+                    .border_color(theme.control_border)
+                    .hover(|s| s.bg(theme.hover))
+                    .active(|s| s.bg(theme.rule))
+            })
+            .child(label)
+    }
+
+    /// The True peak switch: the thumb's side and the word say the state, the fill repeats it.
+    fn true_peak_switch(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let on = self.session.settings().true_peak;
+        let state = format!("toggle True peak {}", if on { "on" } else { "off" });
+        let track = div()
+            .relative()
+            .flex_none()
+            .w(px(32.))
+            .h(px(18.))
+            .rounded(px(9.))
+            .border_1()
+            .border_color(if on {
+                theme.signal
+            } else {
+                theme.control_border
+            })
+            .bg(if on { theme.signal } else { theme.raised })
+            .child(
+                div()
+                    .absolute()
+                    .top(px(2.))
+                    .left(px(if on { 15. } else { 2. }))
+                    .size(px(12.))
+                    .rounded_full()
+                    .bg(if on { theme.on_signal } else { theme.mute }),
+            );
+        self.control("True peak", Command::TruePeak, theme, window, cx)
+            .gap_2()
+            .px_1()
+            .hover(|s| s.bg(theme.hover))
+            .child(track)
+            .child(
+                div()
+                    .debug_selector(move || state)
+                    .flex()
+                    .child("True peak:\u{a0}")
+                    .child(
+                        div()
+                            .text_color(if on { theme.text } else { theme.mute })
+                            .child(if on { "on" } else { "off" }),
+                    ),
+            )
+    }
+
+    fn top_bar(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let library = self.session.library().map_or_else(
             || "No library open".to_owned(),
             |p| f::clean(&p.display().to_string()),
@@ -327,7 +538,7 @@ impl Workspace {
                     .child(
                         div()
                             .text_color(color)
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(f::thousands(n as u64)),
                     )
                     .child(div().text_color(theme.mute).child(word.to_owned()))
@@ -338,9 +549,11 @@ impl Workspace {
             .items_center()
             .gap_4()
             .px_4()
-            .h(px(44.))
+            .py_1()
+            .min_h(px(44.))
             .border_b_1()
             .border_color(theme.rule)
+            // The wordmark: the one bold word outside the report.
             .child(div().font_weight(FontWeight::BOLD).child("TuneLens"))
             .child(
                 div()
@@ -353,32 +566,33 @@ impl Workspace {
             .children(count(warned, "with warnings", theme.caution))
             .children(count(problems, "with problems", theme.over))
             .child(div().w(px(8.)))
-            .child(
-                button("Open folder", "Open folder…", theme, false).on_click(
-                    cx.listener(|this, _, window, cx| this.open_dialog(true, window, cx)),
-                ),
-            )
-            .child(
-                button("Open file", "Open file…", theme, false).on_click(
-                    cx.listener(|this, _, window, cx| this.open_dialog(false, window, cx)),
-                ),
-            )
-            .child(
-                button("Export", "Export…", theme, false)
-                    .on_click(cx.listener(|this, _, window, cx| this.export_dialog(window, cx))),
-            )
-            .child(
+            .child(div().flex().items_center().gap_2().children([
+                self.button("Open folder", Command::OpenFolder, theme, window, cx),
+                self.button("Open file", Command::OpenFile, theme, window, cx),
+                self.button("Export", Command::Export, theme, window, cx),
+            ]))
+            .child(self.true_peak_switch(theme, window, cx))
+            .child(self.button(
                 if matches!(self.session.status(), Status::Analyzing { .. }) {
-                    button("Cancel", "Cancel", theme, false)
-                        .on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))
+                    "Cancel"
                 } else {
-                    button("Analyze all", "Analyze all", theme, true)
-                        .on_click(cx.listener(|this, _, _, cx| this.analyze_all(cx)))
+                    "Analyze all"
                 },
-            )
+                Command::AnalyzeOrCancel,
+                theme,
+                window,
+                cx,
+            ))
     }
 
-    fn library_panel(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    fn library_panel(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let list_focused = self.stops.library.is_focused(window);
+        let filter_focused = self.filter.focus_handle(cx).is_focused(window);
         let visible = self.visible(cx);
         let rows: Vec<Row> = visible
             .iter()
@@ -429,25 +643,48 @@ impl Workspace {
                         let index = row.index;
                         let name = row.name.clone();
                         let marked = format!("marker {} {}", row.marker, row.name);
+                        let is_selected = index == selected;
+                        let edge = format!("select edge {}", row.name);
                         div()
                             .id(("file", index))
                             .debug_selector(move || format!("file {name}"))
+                            .relative()
                             .flex()
                             .items_center()
                             .gap_2()
                             .px_3()
                             .w_full()
-                            .h(px(26.))
-                            .when(index == selected, |d| d.bg(theme.select))
-                            .when(index != selected, |d| d.hover(|s| s.bg(theme.hover)))
+                            .min_h(px(26.))
+                            .when(is_selected, |d| {
+                                // Selection has a shape, not only a fill.
+                                d.bg(theme.select).child(
+                                    div()
+                                        .debug_selector(move || edge)
+                                        .absolute()
+                                        .left_0()
+                                        .top_0()
+                                        .bottom_0()
+                                        .w(px(2.))
+                                        .bg(theme.select_edge),
+                                )
+                            })
+                            .when(is_selected && list_focused, |d| {
+                                d.child(
+                                    ring_inside(&theme).debug_selector(|| "focus library".into()),
+                                )
+                            })
+                            .when(!is_selected, |d| d.hover(|s| s.bg(theme.hover)))
                             .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| this.select(index, cx)))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                window.focus(&this.focus);
+                                this.select(index, cx)
+                            }))
                             .child(
                                 div()
                                     .debug_selector(move || marked)
                                     .w(px(14.))
                                     .text_color(row.marker_color)
-                                    .font_weight(FontWeight::BOLD)
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .child(row.marker),
                             )
                             .child(div().flex_1().truncate().child(row.name.clone()))
@@ -488,8 +725,8 @@ impl Workspace {
                     .items_center()
                     .gap_2()
                     .px_3()
-                    .h(px(36.))
-                    .child(div().font_weight(FontWeight::BOLD).child("Library"))
+                    .min_h(px(36.))
+                    .child(div().child("Library"))
                     .child({
                         let selector = format!("count {count}");
                         div()
@@ -500,12 +737,18 @@ impl Workspace {
             )
             .child(
                 div()
+                    .relative()
                     .mx_3()
                     .mb_2()
                     .px_2()
                     .py_1()
                     .rounded_md()
                     .bg(theme.raised)
+                    .border_1()
+                    .border_color(theme.control_border)
+                    .when(filter_focused, |d| {
+                        d.child(ring(&theme).debug_selector(|| "focus filter".into()))
+                    })
                     .id("filter")
                     .debug_selector(|| "filter".into())
                     .cursor_text()
@@ -523,7 +766,20 @@ impl Workspace {
                     },
                 ))
             })
-            .when(!empty, |d| d.child(list))
+            .when(!empty, |d| {
+                // The list's keyboard stop: ↑/↓ move the selection from anywhere, so focusing
+                // it only shows where the keyboard is.
+                d.child(
+                    div()
+                        .id("library list")
+                        .track_focus(&self.stops.library)
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .child(list),
+                )
+            })
     }
 
     fn show_tab(&mut self, tab: usize, cx: &mut Context<Self>) {
@@ -531,14 +787,33 @@ impl Workspace {
         cx.notify();
     }
 
-    fn tab_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    /// ←/→ on the focused tab row: selection follows focus, wrapping at the ends.
+    fn step_tab(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let n = TABS.len();
+        self.show_tab(
+            if forward {
+                (self.tab + 1) % n
+            } else {
+                (self.tab + n - 1) % n
+            },
+            cx,
+        );
+    }
+
+    fn tab_bar(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.tab;
+        let focused = self.stops.tabs.is_focused(window);
         div()
+            .id("tabs")
+            .track_focus(&self.stops.tabs)
+            .key_context("Tabs")
+            .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.step_tab(false, cx)))
+            .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_tab(true, cx)))
             .flex()
             .items_end()
             .gap_1()
             .px_4()
-            .h(px(40.))
+            .min_h(px(40.))
             .border_b_1()
             .border_color(theme.rule)
             .children(TABS.iter().enumerate().map(|(n, title)| {
@@ -546,6 +821,15 @@ impl Workspace {
                 div()
                     .id(("tab", n))
                     .debug_selector(move || format!("tab {title}"))
+                    .relative()
+                    .when(active, |d| {
+                        d.child(div().debug_selector(move || format!("selected tab {title}")))
+                    })
+                    .when(active && focused, |d| {
+                        d.child(
+                            ring_inside(theme).debug_selector(move || format!("focus tab {title}")),
+                        )
+                    })
                     .px_3()
                     .pb_2()
                     .pt_1()
@@ -558,12 +842,20 @@ impl Workspace {
                     })
                     .text_color(if active { theme.text } else { theme.mute })
                     .hover(|s| s.text_color(theme.text))
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_tab(n, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        window.focus(&this.focus);
+                        this.show_tab(n, cx)
+                    }))
                     .child(*title)
             }))
     }
 
-    fn report_panel(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    fn report_panel(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let quiet = |text: &str| {
             div()
                 .text_color(theme.mute)
@@ -599,7 +891,7 @@ impl Workspace {
             .flex_1()
             .h_full()
             .min_w_0()
-            .child(self.tab_bar(theme, cx))
+            .child(self.tab_bar(theme, window, cx))
             .child(
                 div()
                     .id(("report", self.tab))
@@ -622,7 +914,8 @@ impl Workspace {
             .flex()
             .items_center()
             .px_4()
-            .h(px(28.))
+            .py_1()
+            .min_h(px(28.))
             .border_t_1()
             .border_color(theme.rule)
             .text_color(color)
@@ -630,24 +923,28 @@ impl Workspace {
     }
 }
 
-/// A toolbar button; `primary` is the one main action, in the signal colour.
-fn button(id: &'static str, label: &str, theme: &Theme, primary: bool) -> Stateful<Div> {
+/// The keyboard-focus ring around a control: 2px, 2px clear of its edge. Drawn over the
+/// parent (which must be `relative`), so showing it moves nothing.
+fn ring(theme: &Theme) -> Div {
     div()
-        .id(id)
-        .debug_selector(move || format!("button {id}"))
-        .px_3()
-        .py_1()
-        .rounded_md()
-        .cursor_pointer()
-        .when(primary, |d| {
-            d.bg(theme.signal)
-                .text_color(theme.background)
-                .font_weight(FontWeight::BOLD)
-        })
-        .when(!primary, |d| {
-            d.bg(theme.raised).hover(|s| s.bg(theme.hover))
-        })
-        .child(label.to_owned())
+        .absolute()
+        .top(px(-4.))
+        .left(px(-4.))
+        .right(px(-4.))
+        .bottom(px(-4.))
+        .rounded(px(9.))
+        .border_2()
+        .border_color(theme.focus_ring)
+}
+
+/// The ring inside an element that fills its row (a library row, a tab), where an outer
+/// ring would be clipped or touch its neighbours.
+fn ring_inside(theme: &Theme) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .border_2()
+        .border_color(theme.focus_ring)
 }
 
 /// The report tabs, in order; keys 1-6 follow this order.
@@ -712,26 +1009,32 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &OpenFolder, window, cx| this.open_dialog(true, window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &OpenFile, window, cx| this.open_dialog(false, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ToggleTruePeak, _, cx| this.toggle_true_peak(cx)))
+            .on_action(cx.listener(|_, _: &FocusNext, window, _| window.focus_next()))
+            .on_action(cx.listener(|_, _: &FocusPrevious, window, _| window.focus_prev()))
             .size_full()
             .flex()
             .flex_col()
             .bg(theme.background)
             .text_color(theme.text)
-            .text_size(px(14.))
+            .text_size(text::body())
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 if let Some(path) = paths.paths().first() {
                     this.open(path, window, cx);
                 }
             }))
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(theme.raised))
-            .child(self.top_bar(&theme, cx))
+            .child(self.top_bar(&theme, window, cx))
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(self.library_panel(&theme, cx))
-                    .child(self.report_panel(&theme, cx)),
+                    .child(self.library_panel(&theme, window, cx))
+                    .child(self.report_panel(&theme, window, cx)),
             )
             .child(self.status_bar(&theme))
     }

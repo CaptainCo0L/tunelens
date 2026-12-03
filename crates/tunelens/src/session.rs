@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use crate::batch;
 use crate::export::to_json_array;
 use crate::library::scan;
+use crate::measurement::MeasurementSettings;
 use crate::report::{Report, build_report};
 use crate::toolchain::Toolchain;
 
@@ -95,6 +96,8 @@ impl Drop for ExitNotice {
 
 pub struct Session {
     toolchain: Arc<Toolchain>,
+    /// For analyses started from now on; reports made before keep theirs.
+    settings: MeasurementSettings,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     /// Workers whose `Exited` has not been applied yet.
@@ -118,6 +121,7 @@ impl Session {
         let (tx, rx) = channel();
         Self {
             toolchain: Arc::new(toolchain),
+            settings: MeasurementSettings::default(),
             tx,
             rx,
             workers: 0,
@@ -136,6 +140,16 @@ impl Session {
 
     pub fn toolchain(&self) -> &Toolchain {
         &self.toolchain
+    }
+
+    pub fn settings(&self) -> &MeasurementSettings {
+        &self.settings
+    }
+
+    /// Measure true peak in files analyzed from now on. Off, analysis takes about half
+    /// as long. Files already analyzed, or under way, keep what they have.
+    pub fn set_true_peak(&mut self, on: bool) {
+        self.settings.true_peak = on;
     }
 
     /// The folder or file last opened.
@@ -208,15 +222,16 @@ impl Session {
         self.focus_cancel.store(true, Ordering::Relaxed);
         self.focus_cancel = Arc::new(AtomicBool::new(false));
         self.set_state(path, FileState::Analyzing);
-        let (tx, generation, toolchain, cancel, path) = (
+        let (tx, generation, toolchain, settings, cancel, path) = (
             self.tx.clone(),
             self.generation,
             Arc::clone(&self.toolchain),
+            self.settings.clone(),
             Arc::clone(&self.focus_cancel),
             path.to_path_buf(),
         );
         self.spawn(move || {
-            let report = build_report(&path, &toolchain, &Default::default(), Some(&cancel));
+            let report = build_report(&path, &toolchain, &settings, Some(&cancel));
             let _ = tx.send(if cancel.load(Ordering::Relaxed) {
                 Msg::Abandoned(generation, path)
             } else {
@@ -249,14 +264,15 @@ impl Session {
             cancelling: false,
         };
         self.batch_cancel = Arc::new(AtomicBool::new(false));
-        let (tx, generation, toolchain, cancel) = (
+        let (tx, generation, toolchain, settings, cancel) = (
             self.tx.clone(),
             self.generation,
             Arc::clone(&self.toolchain),
+            self.settings.clone(),
             Arc::clone(&self.batch_cancel),
         );
         self.spawn(move || {
-            batch::analyze_all(todo, &toolchain, 0, &cancel, |path, report| {
+            batch::analyze_all(todo, &toolchain, &settings, 0, &cancel, |path, report| {
                 let _ = tx.send(Msg::Finished(generation, path, Box::new(report)));
             });
             let _ = tx.send(Msg::BatchDone(generation, cancel.load(Ordering::Relaxed)));

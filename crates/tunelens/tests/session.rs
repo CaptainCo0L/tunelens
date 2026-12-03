@@ -71,6 +71,30 @@ fn focusing_a_pending_file_analyzes_it() {
 }
 
 #[test]
+fn files_analyzed_after_turning_true_peak_off_skip_it() {
+    let Some(dir) = common::fixtures() else {
+        return;
+    };
+    let (tone, isp) = (dir.join("tone.flac"), dir.join("isp.wav"));
+    let mut session = session_on(dir);
+    assert!(session.settings().true_peak, "on by default");
+    session.focus(&tone);
+    session.settle(SETTLE);
+    session.set_true_peak(false);
+    session.analyze_all().unwrap();
+    session.settle(SETTLE);
+    let true_peak = |path: &Path| {
+        let report = session.report(path).unwrap();
+        (
+            report.signal_settings.true_peak,
+            report.loudness.as_ref().unwrap().true_peak_dbtp.is_some(),
+        )
+    };
+    assert_eq!(true_peak(&tone), (true, true), "analyzed before: kept");
+    assert_eq!(true_peak(&isp), (false, false));
+}
+
+#[test]
 fn opening_a_second_library_drops_the_first_scans_results() {
     let Some(tone) = common::fixture("tone.flac") else {
         return;

@@ -250,10 +250,10 @@ fn signal_true_peak_over(
     _: Option<&SignalMeasurements>,
     l: Option<&Loudness>,
 ) -> Option<Observation> {
-    let l = l.filter(|l| l.true_peak_dbtp > 0.0)?;
+    let true_peak = l?.true_peak_dbtp.filter(|&tp| tp > 0.0)?;
     observation(
         "signal.true_peak_over",
-        json!({"true_peak_dbtp": l.true_peak_dbtp}),
+        json!({"true_peak_dbtp": true_peak}),
         "The reconstructed waveform exceeds full scale between samples, so it can clip \
          in a DAC or when re-encoded to a lossy format.",
         &[

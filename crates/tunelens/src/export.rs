@@ -59,7 +59,7 @@ pub fn to_value(r: &Report) -> Value {
         json!({
             "integrated_lufs": opt_level(l.integrated_lufs),
             "loudness_range_lu": level(l.loudness_range_lu),
-            "true_peak_dbtp": level(l.true_peak_dbtp),
+            "true_peak_dbtp": opt_level(l.true_peak_dbtp),
         })
     });
     json!({

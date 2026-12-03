@@ -181,6 +181,26 @@ fn analyze_all_marks_every_file_with_what_it_needs() {
     assert!(drawn(cx, "button Open file"));
 }
 
+#[test]
+fn turning_true_peak_off_skips_it_in_files_analyzed_after() {
+    let Some(dir) = common::fixtures() else {
+        return;
+    };
+    let (_, cx) = window_on(dir);
+    assert!(drawn(cx, "toggle True peak on"));
+    click(cx, "button True peak");
+    assert!(drawn(cx, "toggle True peak off"));
+    assert!(drawn(
+        cx,
+        "status True peak off: files analyzed from now on skip it, about twice as fast."
+    ));
+    click(cx, "button Analyze all");
+    view_settle(cx);
+    click(cx, "file isp.wav");
+    assert!(drawn(cx, "meter True peak Mute"));
+    assert!(!drawn(cx, "meter True peak Over"));
+}
+
 /// A selector built at run time; debug_bounds wants a `&'static str`.
 fn selector(text: String) -> &'static str {
     Box::leak(text.into_boxed_str())
@@ -325,4 +345,72 @@ fn slash_focuses_the_filter_and_typed_letters_go_into_it() {
         "the filter holds \"r2\""
     );
     assert!(!drawn(cx, "section File"), "2 didn't switch tabs");
+}
+
+// ---------- focus and keyboard reach (UI standards) ----------
+
+#[test]
+fn tab_walks_the_controls_and_shows_where_focus_is() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    assert!(!drawn(cx, "focus Open folder"), "no ring before Tab");
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert!(drawn(cx, "focus Open folder"));
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert!(drawn(cx, "focus Open file"));
+}
+
+#[test]
+fn space_on_the_focused_switch_flips_it() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    // Open folder, Open file, Export, True peak.
+    cx.simulate_keystrokes("tab tab tab tab");
+    cx.run_until_parked();
+    assert!(drawn(cx, "focus True peak"));
+    cx.simulate_keystrokes("space");
+    cx.run_until_parked();
+    assert!(drawn(cx, "toggle True peak off"));
+}
+
+#[test]
+fn t_toggles_true_peak() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    cx.simulate_keystrokes("t");
+    cx.run_until_parked();
+    assert!(drawn(cx, "toggle True peak off"));
+}
+
+#[test]
+fn arrows_move_between_tabs_once_the_tab_row_has_focus() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    // Open folder, Open file, Export, True peak, Analyze all, filter, library, tabs.
+    cx.simulate_keystrokes("tab tab tab tab tab tab tab tab");
+    cx.run_until_parked();
+    assert!(drawn(cx, "focus tab Overview"));
+    cx.simulate_keystrokes("right");
+    cx.run_until_parked();
+    assert!(drawn(cx, "section File"), "Right opens Details");
+    assert!(drawn(cx, "selected tab Details"));
+}
+
+#[test]
+fn the_selected_row_has_an_edge_not_only_a_fill() {
+    let Some(path) = common::fixture("tone.flac") else {
+        return;
+    };
+    let (_, cx) = window_on(&path);
+    assert!(drawn(cx, "select edge tone.flac"));
 }
